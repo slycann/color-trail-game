@@ -131,7 +131,9 @@ button {
   opacity: 0;
   pointer-events: none;
   transition: opacity 0.4s;
-  white-space: nowrap;
+  max-width: calc(100% - 32px);
+  width: max-content;
+  text-align: center;
 }
 
 .hint.on {
@@ -310,6 +312,72 @@ button {
   30% {
     transform: scale(1.6);
   }
+}
+
+/* Touch mode arrow buttons. They're only a guide: pointer-events pass through to the game,
+   which treats any tap on the left/right half of the screen as left/right. */
+.touch-btn {
+  display: none;
+  position: fixed;
+  bottom: calc(26px + var(--safe-bottom));
+  width: clamp(76px, 20vw, 104px);
+  height: clamp(76px, 20vw, 104px);
+  place-items: center;
+  border-radius: 50%;
+  background: rgba(24, 20, 60, 0.42);
+  border: 2px solid rgba(255, 255, 255, 0.45);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  box-shadow: 0 8px 24px rgba(10, 6, 40, 0.35);
+  pointer-events: none;
+  transition: transform 0.12s ease-out, background 0.12s, border-color 0.12s;
+}
+
+.touch-btn.left {
+  left: calc(22px + var(--safe-left));
+}
+
+.touch-btn.right {
+  right: calc(22px + var(--safe-right));
+}
+
+.touch-btn svg {
+  width: 52%;
+  height: 52%;
+  fill: none;
+  stroke: #fff;
+  stroke-width: 3.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.3));
+}
+
+.touch-btn.pressed {
+  transition: none;
+  transform: scale(0.88);
+  background: rgba(143, 243, 255, 0.55);
+  border-color: #fff;
+}
+
+.touch-btn.intro {
+  animation: tap-me 0.9s ease-in-out 3;
+}
+
+@keyframes tap-me {
+  50% {
+    transform: scale(1.14);
+    border-color: #8ff3ff;
+    box-shadow: 0 0 0 10px rgba(143, 243, 255, 0.22), 0 8px 24px rgba(10, 6, 40, 0.35);
+  }
+}
+
+body.steer-touch .touch-btn {
+  display: grid;
+}
+
+/* Keep the start-of-run hint clear of the arrow buttons. */
+body.steer-touch .hint {
+  bottom: calc(26px + clamp(76px, 20vw, 104px) + 18px + var(--safe-bottom));
 }
 
 .icon-btn {

@@ -163,7 +163,10 @@ export class Game {
     sfx.unlock();
     const screen = this.ui.screen;
     if (this.phase === 'playing' || this.phase === 'countdown') {
-      if (i.kind === 'step') this.setLane(this.lane + i.dir);
+      if (i.kind === 'step') {
+        this.setLane(this.lane + i.dir);
+        if (this.mode === 'touch') this.ui.pressArrow(i.dir);
+      }
       else if (i.kind === 'lane') this.setLane(i.lane);
       else if (i.kind === 'pause' || i.kind === 'back') this.pause();
       return;
@@ -263,6 +266,7 @@ export class Game {
     this.ui.showHud(true);
     this.input.resetSteering();
     this.ui.hint(MODE_HINTS[this.mode], 4000);
+    if (this.mode === 'touch') this.ui.introArrows();
     this.spawnRows();
   }
 

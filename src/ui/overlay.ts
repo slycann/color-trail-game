@@ -14,7 +14,7 @@ export const MODES: ControlMode[] = ['keyboard', 'mouse', 'touch', 'gamepad'];
 export const MODE_HINTS: Record<ControlMode, string> = {
   keyboard: '← → to change lanes',
   mouse: 'Move the mouse left and right to steer',
-  touch: 'Tap the left or right side to change lanes',
+  touch: 'Tap the arrows to change lanes',
   gamepad: 'D-pad, left stick or bumpers to change lanes',
 };
 
@@ -46,6 +46,7 @@ export class Overlay {
   private lastPowers = '';
   private flashTimer = 0;
   private lastNext: ColorId | null = null;
+  private arrowTimers = [0, 0];
 
   constructor(private act: OverlayActions) {
     // Title letters in the ball colors.
@@ -101,6 +102,7 @@ export class Overlay {
       }
     }
     document.body.classList.toggle('steer-mouse', mode === 'mouse');
+    document.body.classList.toggle('steer-touch', mode === 'touch');
   }
 
   setPadStatus(text: string): void {
@@ -172,6 +174,26 @@ export class Overlay {
     this.lastLives = -1;
     this.lastMult = 0;
     this.lastPowers = '-';
+  }
+
+  /** Lights up the left or right touch button. */
+  pressArrow(dir: -1 | 1): void {
+    const btn = $(dir < 0 ? 'touchLeft' : 'touchRight');
+    btn.classList.remove('intro', 'pressed');
+    void btn.offsetWidth;
+    btn.classList.add('pressed');
+    clearTimeout(this.arrowTimers[dir < 0 ? 0 : 1]);
+    this.arrowTimers[dir < 0 ? 0 : 1] = window.setTimeout(() => btn.classList.remove('pressed'), 140);
+  }
+
+  /** Pulses both touch buttons at the start of a run so players see where to tap. */
+  introArrows(): void {
+    for (const id of ['touchLeft', 'touchRight']) {
+      const btn = $(id);
+      btn.classList.remove('intro');
+      void btn.offsetWidth;
+      btn.classList.add('intro');
+    }
   }
 
   bumpColor(): void {
