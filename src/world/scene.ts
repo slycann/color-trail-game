@@ -77,7 +77,23 @@ export class World {
     // Keep at least a minimum horizontal view so all 3 lanes fit on a portrait phone.
     const minH = THREE.MathUtils.degToRad(CONFIG.camera.minHorizontalFov);
     const vForH = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(minH / 2) / aspect));
-    this.camera.fov = THREE.MathUtils.clamp(Math.max(CONFIG.camera.fovLandscape, vForH), 30, CONFIG.camera.maxFov);
+    this.baseFov = THREE.MathUtils.clamp(Math.max(CONFIG.camera.fovLandscape, vForH), 30, CONFIG.camera.maxFov);
+    this.applyFov();
+  }
+
+  private baseFov: number = CONFIG.camera.fovLandscape;
+  private fovKick = 0;
+
+  /** Widens the view a little (0..1) for a sense of speed, e.g. during Turbo. */
+  setFovKick(target: number, dt: number): void {
+    const k = this.fovKick + (target - this.fovKick) * (1 - Math.exp(-dt * 4));
+    if (Math.abs(k - this.fovKick) < 1e-4) return;
+    this.fovKick = k;
+    this.applyFov();
+  }
+
+  private applyFov(): void {
+    this.camera.fov = Math.min(CONFIG.camera.maxFov + 8, this.baseFov * (1 + this.fovKick * 0.14));
     this.camera.updateProjectionMatrix();
   }
 

@@ -8,17 +8,20 @@ import { InputHub } from '../input/index';
 import type { ControlMode, Intent } from '../input/types';
 import { save } from '../save';
 import { MODES, MODE_HINTS, Overlay, type ScreenId } from '../ui/overlay';
-import { BallPool, PlayerBall, Particles, animateColorPads, animatePickup, makeColorPad, makePickup } from '../world/actors';
+import { BallPool, PICKUP_COLORS, PlayerBall, Particles, animateColorPads, animatePickup, makeColorPad, makePickup } from '../world/actors';
 import { World } from '../world/scene';
 import { RoadMeshes, TrackPath, newFrame, orientToFrame } from '../world/track';
 import { NO_BALL, RowPlanner, colorCountForRow, type RowPlan } from './rows';
-import { currentSpeed, levelOf, newRun, passColorPad, resolveRow, takePickupRow, tickRun, type RunState } from './rules';
+import { currentSpeed, levelOf, newRun, passColorPad, resolveRow, skipRow, takePickupRow, tickRun, useJump, type RunState } from './rules';
 
 type Phase = 'menu' | 'countdown' | 'playing' | 'paused' | 'dying' | 'over';
 
 interface LiveBall {
   mesh: THREE.Mesh;
   color: ColorId;
+  /** Lane it's in now (a Magnet can move it). */
+  lane: number;
+  /** Where it sits now; slides toward its lane's spot. */
   base: THREE.Vector3;
   up: THREE.Vector3;
   phase: number;
@@ -31,9 +34,11 @@ interface LiveRow {
   d: number;
   /** One per lane; null where a power-up sits instead of a ball. */
   balls: (LiveBall | null)[];
+  /** Ball center for each lane. */
+  laneSpots: THREE.Vector3[];
   resolved: boolean;
   pad?: { obj: THREE.Group; d: number; passed: boolean; color: ColorId; t: number };
-  pickup?: { obj: THREE.Group; lane: number; kind: PowerKind; taken: boolean; t: number };
+  pickup?: { obj: THREE.Group; lane: number; kind: PowerKind; color?: ColorId; taken: boolean; t: number };
 }
 
 const PICKUP_LABEL: Record<PowerKind, string> = {
@@ -41,7 +46,21 @@ const PICKUP_LABEL: Record<PowerKind, string> = {
   shield: '🛡️ Shield!',
   slowmo: '⏳ Slow-mo!',
   heart: '❤️ +1 Heart',
+  jump: `🦘 +${CONFIG.jump.charges} Jumps!`,
+  jackpot: '🎰 Jackpot!',
+  turbo: '⚡ Turbo! Double points',
+  magnet: '🧲 Magnet!',
 };
+
+const JUMP_HINTS: Record<ControlMode, string> = {
+  keyboard: 'Press ↑ or Space to jump over a row',
+  mouse: 'Click to jump over a row',
+  touch: 'Tap Jump to hop over a row',
+  gamepad: 'Press A to jump over a row',
+};
+
+/** Rows this far ahead (or closer) get pulled by a Magnet. */
+const MAGNET_RANGE = 48;
 
 export class Game {
   private phase: Phase = 'menu';
@@ -70,6 +89,9 @@ export class Game {
   private countdownT = 0;
   private countdownShown = '';
   private dyingT = 0;
+  /** The current jump, measured in meters along the road. */
+  private jumpArc: { from: number; to: number; h: number } | null = null;
+  private lift = 0;
   private time = 0;
   private last = performance.now();
   private level = 1;
@@ -92,6 +114,7 @@ export class Game {
       quit: () => this.toMenu(),
       toggleMute: () => this.toggleMute(),
       pause: () => this.pause(),
+      jump: () => this.tryJump(),
       screenChanged: (id) => this.onScreen(id),
     });
     this.input = new InputHub((i) => this.onIntent(i), canvas);
@@ -168,6 +191,7 @@ export class Game {
         if (this.mode === 'touch') this.ui.pressArrow(i.dir);
       }
       else if (i.kind === 'lane') this.setLane(i.lane);
+      else if (i.kind === 'jump' || i.kind === 'confirm') this.tryJump();
       else if (i.kind === 'pause' || i.kind === 'back') this.pause();
       return;
     }
@@ -207,6 +231,36 @@ export class Game {
     }
   }
 
+  /** Hops over the next row, if you have a jump and the row is close enough. */
+  private tryJump(): void {
+    if (this.phase !== 'playing' || this.jumpArc || this.run.jumps <= 0) return;
+    const next = this.rows.find((r) => !r.resolved && r.d > this.playerD);
+    if (!next || next.d - this.playerD > CONFIG.jump.reach) return;
+    useJump(this.run);
+    const to = next.d + CONFIG.jump.landPast;
+    const len = to - this.playerD;
+    this.jumpArc = { from: this.playerD, to, h: THREE.MathUtils.clamp(0.8 + len * 0.14, 1.2, 2.5) };
+    sfx.jump();
+    this.particles.burst(this.playerPos(0.1), PICKUP_COLORS.jump, 12, { speed: 4, size: 0.08, gravity: 6, life: 0.5 });
+  }
+
+  private updateJump(): void {
+    const a = this.jumpArc;
+    if (!a) return;
+    const p = (this.playerD - a.from) / (a.to - a.from);
+    if (p >= 1 || this.phase !== 'playing') {
+      this.jumpArc = null;
+      this.lift = 0;
+      if (this.phase === 'playing') {
+        sfx.land();
+        this.player.pulse();
+        this.particles.burst(this.playerPos(0.1), 0xffffff, 14, { speed: 4, size: 0.08, gravity: 8, life: 0.4 });
+      }
+      return;
+    }
+    this.lift = 4 * a.h * p * (1 - p);
+  }
+
   private pause(): void {
     if (this.phase !== 'playing' && this.phase !== 'countdown') return;
     this.pausedFrom = this.phase;
@@ -236,6 +290,12 @@ export class Game {
     this.ui.setBest(save.best, save.bestRows);
     this.ui.show('menu');
     this.updatePadStatus();
+    this.resetPlayerLook();
+  }
+
+  private resetPlayerLook(): void {
+    this.jumpArc = null;
+    this.lift = 0;
     this.player.endRainbow();
     this.player.setShield(false);
   }
@@ -254,9 +314,8 @@ export class Game {
     this.nextRowD = this.playerD + CONFIG.firstRowAt;
     this.level = 1;
     this.colorCount = colorCountForRow(0);
-    this.player.endRainbow();
+    this.resetPlayerLook();
     this.player.setColor(startColor);
-    this.player.setShield(false);
     this.phase = 'countdown';
     this.countdownT = 3;
     this.countdownShown = '';
@@ -295,18 +354,19 @@ export class Game {
       // nextRowD is where the row goes after a normal one-row gap; color pads add extra empty road.
       const d = this.nextRowD + (plan.slotsBefore - 1) * CONFIG.rowSpacing;
       this.nextRowD = d + CONFIG.rowSpacing;
-      const row: LiveRow = { plan, d, balls: [], resolved: false };
+      const row: LiveRow = { plan, d, balls: [], laneSpots: [], resolved: false };
       const f = this.path.frameAt(d, this.f);
       for (let l = 0; l < CONFIG.lanes; l++) {
+        row.laneSpots.push(f.pos.clone().addScaledVector(f.right, laneOffset(l)).addScaledVector(f.up, CONFIG.ballRadius));
         const color = plan.balls[l];
         if (color === NO_BALL) {
           row.balls.push(null);
           continue;
         }
         const mesh = this.pool.get(color);
-        const base = f.pos.clone().addScaledVector(f.right, laneOffset(l)).addScaledVector(f.up, CONFIG.ballRadius);
+        const base = row.laneSpots[l].clone();
         mesh.position.copy(base);
-        row.balls.push({ mesh, color, base, up: f.up.clone(), phase: Math.random() * 6, state: 'idle', t: 0 });
+        row.balls.push({ mesh, color, lane: l, base, up: f.up.clone(), phase: Math.random() * 6, state: 'idle', t: 0 });
       }
       if (plan.colorChange) {
         // The pad sits in the middle of the empty stretch, so there's road to settle before and after it.
@@ -317,11 +377,11 @@ export class Game {
       }
       if (plan.pickup) {
         // The power-up stands in its lane in line with the balls: pick it or the right color.
-        const p = makePickup(plan.pickup.kind);
+        const p = makePickup(plan.pickup.kind, plan.pickup.color);
         p.position.copy(f.pos).addScaledVector(f.right, laneOffset(plan.pickup.lane));
         orientToFrame(p, f);
         this.things.add(p);
-        row.pickup = { obj: p, lane: plan.pickup.lane, kind: plan.pickup.kind, taken: false, t: 0 };
+        row.pickup = { obj: p, lane: plan.pickup.lane, kind: plan.pickup.kind, color: plan.pickup.color, taken: false, t: 0 };
       }
       this.rows.push(row);
     }
@@ -362,6 +422,13 @@ export class Game {
       this.rolled += step;
       if (this.phase === 'playing' || this.phase === 'dying' || this.phase === 'countdown') this.processEvents();
       if (this.phase !== 'menu' && this.phase !== 'over') this.spawnRows();
+      this.updateJump();
+      if (this.phase === 'playing') this.applyMagnet();
+      // Turbo: flames behind the ball and a wider view; slow-mo narrows it a little.
+      const turbo = this.phase === 'playing' && this.run.turboTime > 0;
+      if (turbo) this.particles.burst(this.playerPos(0.35 + this.lift), PICKUP_COLORS.turbo, 2, { speed: 1.5, size: 0.11, gravity: -1.5, life: 0.35 });
+      const slow = this.phase === 'playing' && this.run.slowmoTime > 0;
+      this.world.setFovKick(turbo ? 1 : slow ? -0.35 : 0, dt);
     }
 
     // Slide between lanes and lean into the move.
@@ -371,7 +438,7 @@ export class Game {
     const vel = dt > 0 ? (this.lateral - before) / dt : 0;
     this.lean += (THREE.MathUtils.clamp(vel * 0.03, -0.35, 0.35) - this.lean) * (1 - Math.exp(-dt * 12));
 
-    this.player.update(this.path, this.playerD, this.lateral, this.lean, this.rolled, moving ? dt : 0);
+    this.player.update(this.path, this.playerD, this.lateral, this.lean, this.rolled, moving ? dt : 0, this.lift);
     this.animateRows(moving ? dt : 0);
     if (moving) this.particles.update(dt);
     this.road.update(this.playerD - 30, this.playerD + CONFIG.viewAhead + 30);
@@ -442,8 +509,12 @@ export class Game {
   private onRow(row: LiveRow): void {
     row.resolved = true;
     if (this.phase === 'dying') return;
-    if (row.pickup && this.lane === row.pickup.lane) this.takePickup(row);
+    const hadJackpot = this.run.jackpotColor !== null;
+    if (this.jumpArc && row.d >= this.jumpArc.from && row.d <= this.jumpArc.to) skipRow(this.run);
+    else if (row.pickup && this.lane === row.pickup.lane) this.takePickup(row);
     else if (!this.hitBall(row.balls[this.lane]!)) return;
+    // A Jackpot lasts one ball: then you're back to your own color.
+    if (hadJackpot && this.run.jackpotColor === null) this.player.paint(this.run.color);
     if (this.player.rainbow && this.run.rainbowRows === 0) this.player.endRainbow();
 
     const lvl = levelOf(this.run);
@@ -463,21 +534,92 @@ export class Game {
   private takePickup(row: LiveRow): void {
     const p = row.pickup!;
     p.taken = true;
-    const bonus = takePickupRow(this.run, p.kind);
+    const bonus = takePickupRow(this.run, p.kind, p.color);
     sfx.pickup();
     this.player.pulse();
-    this.ui.banner(bonus ? `❤️ +${bonus} points` : PICKUP_LABEL[p.kind], '#fff', 1000);
-    this.particles.burst(this.playerPos(1), p.kind === 'heart' ? 0xff5a8a : p.kind === 'shield' ? 0x8ff3ff : 0xffffff, 34, { speed: 6, size: 0.1, gravity: 3 });
-    if (p.kind === 'rainbow') this.player.rainbow = true;
-    if (p.kind === 'shield') this.player.setShield(true);
+    let label = PICKUP_LABEL[p.kind];
+    let css = '#fff';
+    let ms = 1000;
+    switch (p.kind) {
+      case 'rainbow':
+        this.player.rainbow = true;
+        break;
+      case 'shield':
+        this.player.setShield(true);
+        break;
+      case 'heart':
+        if (bonus) label = `❤️ +${bonus} points`;
+        break;
+      case 'jump':
+        this.ui.hint(JUMP_HINTS[this.mode], 2600);
+        break;
+      case 'jackpot': {
+        // Your color switches for the next ball only.
+        const c = COLORS[p.color!];
+        this.player.paint(p.color!);
+        this.ui.bumpColor();
+        label = `🎰 Hit ${c.name} for ${CONFIG.jackpot.pointsMultiplier}×!`;
+        css = c.css;
+        ms = 1300;
+        break;
+      }
+      case 'turbo':
+        sfx.turbo();
+        break;
+      case 'magnet':
+        sfx.magnet();
+        break;
+    }
+    this.ui.banner(label, css, ms);
+    this.particles.burst(this.playerPos(1), PICKUP_COLORS[p.kind], 34, { speed: 6, size: 0.1, gravity: 3 });
+  }
+
+  /**
+   * Magnet: in the next few rows, the ball you need rolls into your lane (it swaps places with
+   * the ball there). A power-up in your lane is left alone, so you can still choose it.
+   */
+  private applyMagnet(): void {
+    let left = this.run.magnetRows;
+    let first = true;
+    for (const row of this.rows) {
+      if (left <= 0) break;
+      if (row.resolved) continue;
+      left--;
+      const isFirst = first;
+      first = false;
+      const ahead = row.d - this.playerD;
+      if (ahead > MAGNET_RANGE) break;
+      if (ahead < 1) continue;
+      const want = this.lane;
+      if (row.pickup && !row.pickup.taken && row.pickup.lane === want) continue;
+      const target = isFirst && this.run.jackpotColor !== null ? this.run.jackpotColor : row.plan.targetColor;
+      const from = row.balls.findIndex((b) => b && b.state === 'idle' && b.color === target);
+      if (from < 0 || from === want || !row.balls[want]) continue;
+      const a = row.balls[from]!;
+      const b = row.balls[want]!;
+      row.balls[from] = b;
+      row.balls[want] = a;
+      a.lane = want;
+      b.lane = from;
+    }
   }
 
   /** Rolled over a ball. Returns false if that ended the run. */
   private hitBall(ball: LiveBall): boolean {
-    const { result } = resolveRow(this.run, ball.color);
+    const { result, points } = resolveRow(this.run, ball.color);
     const at = ball.mesh.position;
     const hex = COLORS[ball.color].hex;
-    if (result === 'match' || result === 'rainbow') {
+    if (result === 'jackpot') {
+      ball.state = 'absorb';
+      ball.t = 0;
+      sfx.jackpot();
+      rumble(0.4, 0.6, 140);
+      this.player.pulse();
+      this.ui.flash('#ffd25a', 0.3);
+      this.particles.burst(at, 0xffd25a, 50, { speed: 9, size: 0.13, gravity: 5, life: 1 });
+      this.particles.burst(at, hex, 24, { speed: 6, size: 0.1, gravity: 6 });
+      this.ui.banner(`🎰 JACKPOT +${points}`, '#ffd25a', 1500);
+    } else if (result === 'match' || result === 'rainbow') {
       ball.state = 'absorb';
       ball.t = 0;
       sfx.match(this.run.combo);
@@ -522,8 +664,7 @@ export class Game {
       save.write();
     }
     this.clearRows();
-    this.player.endRainbow();
-    this.player.setShield(false);
+    this.resetPlayerLook();
     this.ui.showGameOver(this.run, isBest && this.run.score > 0);
   }
 
@@ -545,7 +686,11 @@ export class Game {
           }
           continue;
         }
-        const bob = Math.sin(t * 3 + b.phase) * 0.06;
+        // Slide to its lane's spot (a Magnet can move it), with a little hop on the way.
+        const spot = row.laneSpots[b.lane];
+        const gap = b.base.distanceTo(spot);
+        if (gap > 0.001) b.base.lerp(spot, 1 - Math.exp(-dt * 11));
+        const bob = Math.sin(t * 3 + b.phase) * 0.06 + Math.min(0.9, gap * 0.4);
         b.mesh.position.copy(b.base).addScaledVector(b.up, bob);
         b.mesh.scale.setScalar(1);
         b.mesh.rotation.y = t * 0.8 + b.phase;

@@ -31,4 +31,11 @@ describe('GamepadReader', () => {
     expect(r.update([pad([BTN.MENU])])).toEqual([{ kind: 'pause' }]);
     expect(r.update([pad([BTN.B])])).toEqual([{ kind: 'back' }]);
   });
+
+  it('Y and D-pad up jump, once per press', () => {
+    const r = new GamepadReader();
+    expect(r.update([pad([BTN.Y])])).toEqual([{ kind: 'jump' }]);
+    expect(r.update([pad([BTN.Y])])).toEqual([]);
+    expect(r.update([pad([BTN.UP])])).toEqual([{ kind: 'jump' }]);
+  });
 });

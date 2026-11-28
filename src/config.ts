@@ -18,7 +18,9 @@ export const COLORS: readonly BallColor[] = [
 /** Index into COLORS. */
 export type ColorId = number;
 
-export type PowerKind = 'rainbow' | 'shield' | 'slowmo' | 'heart';
+export type PowerKind = 'rainbow' | 'shield' | 'slowmo' | 'heart' | 'jump' | 'jackpot' | 'turbo' | 'magnet';
+
+export const POWER_KINDS: readonly PowerKind[] = ['rainbow', 'shield', 'slowmo', 'heart', 'jump', 'jackpot', 'turbo', 'magnet'];
 
 export const CONFIG = {
   lanes: 3,
@@ -70,15 +72,28 @@ export const CONFIG = {
    * Your color only changes at a color pad. After `everyRows` balls, the road has a short empty
    * stretch (`gapSlots` row spacings long) with a glowing pad across all three lanes in the middle.
    */
-  colorChange: { everyRows: 20, gapSlots: 3, previewMeters: 90 },
-  /** Power-ups replace a wrong-color ball in about 1 row in 9 (never in the first rows). */
+  colorChange: { everyRows: 15, gapSlots: 3, previewMeters: 90 },
+  /** Power-ups replace a wrong-color ball in about 1 row in 6 or 7 (never in the first rows, never two rows in a row). */
   pickups: {
-    firstRow: 6,
-    chance: 0.11,
-    weights: { rainbow: 3, shield: 3, slowmo: 3, heart: 2 } as Record<PowerKind, number>,
+    firstRow: 5,
+    chance: 0.18,
+    weights: { rainbow: 3, shield: 3, slowmo: 2, heart: 2, jump: 3, jackpot: 3, turbo: 2, magnet: 2 } as Record<PowerKind, number>,
   },
   rainbowRows: 5,
   slowmo: { factor: 0.6, seconds: 5 },
+  /** Jump: hop over the next row (it counts as safe, like a power-up row). */
+  jump: {
+    charges: 3, // jumps per power-up
+    max: 5, // most you can hold
+    reach: 12.5, // the next row must be at most this many meters ahead to jump it
+    landPast: 2, // land this far past the row
+  },
+  /** Jackpot: your color switches to the one shown on the power-up for the next ball only. */
+  jackpot: { pointsMultiplier: 10 },
+  /** Turbo: faster for a few seconds, but matches score more. */
+  turbo: { factor: 1.3, seconds: 6, pointsMultiplier: 2 },
+  /** Magnet: for this many rows, the ball of your color rolls into your lane. */
+  magnetRows: 6,
 
   track: {
     sampleStep: 0.5, // meters between path samples

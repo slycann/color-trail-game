@@ -13,7 +13,7 @@ export interface PadLike {
 }
 
 // Standard mapping button indexes.
-export const BTN = { A: 0, B: 1, LB: 4, RB: 5, VIEW: 8, MENU: 9, UP: 12, DOWN: 13, LEFT: 14, RIGHT: 15 } as const;
+export const BTN = { A: 0, B: 1, X: 2, Y: 3, LB: 4, RB: 5, VIEW: 8, MENU: 9, UP: 12, DOWN: 13, LEFT: 14, RIGHT: 15 } as const;
 
 const STICK_ON = 0.6; // flick past this to move
 const STICK_OFF = 0.3; // must come back inside this before the next flick counts
@@ -33,6 +33,7 @@ export class GamepadReader {
       if (pressed(BTN.LEFT) || pressed(BTN.LB)) out.push({ kind: 'step', dir: -1 });
       if (pressed(BTN.RIGHT) || pressed(BTN.RB)) out.push({ kind: 'step', dir: 1 });
       if (pressed(BTN.A)) out.push({ kind: 'confirm' });
+      if (pressed(BTN.Y) || pressed(BTN.UP)) out.push({ kind: 'jump' });
       if (pressed(BTN.MENU)) out.push({ kind: 'pause' });
       if (pressed(BTN.B)) out.push({ kind: 'back' });
 

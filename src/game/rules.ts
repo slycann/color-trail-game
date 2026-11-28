@@ -10,16 +10,25 @@ export interface RunState {
   rowsPassed: number;
   matches: number;
   misses: number;
+  /** Your color (set by color pads). */
   color: ColorId;
   shield: boolean;
   /** Rows left where any ball counts as a match. */
   rainbowRows: number;
   /** Seconds of slow motion left. */
   slowmoTime: number;
+  /** Jumps you're holding. */
+  jumps: number;
+  /** Jackpot: the color that counts for the very next row only (worth 10x), or null. */
+  jackpotColor: ColorId | null;
+  /** Seconds of turbo left. */
+  turboTime: number;
+  /** Rows left where the ball of your color rolls into your lane. */
+  magnetRows: number;
   over: boolean;
 }
 
-export type RowResult = 'match' | 'rainbow' | 'shielded' | 'miss' | 'pickup';
+export type RowResult = 'match' | 'jackpot' | 'rainbow' | 'shielded' | 'miss';
 
 export function newRun(color: ColorId): RunState {
   return {
@@ -34,6 +43,10 @@ export function newRun(color: ColorId): RunState {
     shield: false,
     rainbowRows: 0,
     slowmoTime: 0,
+    jumps: 0,
+    jackpotColor: null,
+    turboTime: 0,
+    magnetRows: 0,
     over: false,
   };
 }
@@ -43,18 +56,35 @@ export function multiplier(combo: number): number {
   return 1;
 }
 
+/** The color that counts as a match at the next row. */
+export function targetColor(s: RunState): ColorId {
+  return s.jackpotColor ?? s.color;
+}
+
+/** Bookkeeping for every row you pass, however you pass it. Row-based power-ups count down. */
+function passRow(s: RunState): void {
+  s.rowsPassed++;
+  if (s.rainbowRows > 0) s.rainbowRows--;
+  if (s.magnetRows > 0) s.magnetRows--;
+  s.jackpotColor = null;
+}
+
 /** Rolling over a ball: updates the run and says what happened. */
 export function resolveRow(s: RunState, ballColor: ColorId): { result: RowResult; points: number } {
-  s.rowsPassed++;
   const rainbow = s.rainbowRows > 0;
-  if (rainbow) s.rainbowRows--;
-  if (ballColor === s.color || rainbow) {
+  const jackpot = s.jackpotColor;
+  const target = targetColor(s);
+  passRow(s);
+  if (ballColor === target || rainbow) {
     s.combo++;
     s.bestCombo = Math.max(s.bestCombo, s.combo);
     s.matches++;
-    const points = CONFIG.pointsPerMatch * multiplier(s.combo);
+    const hitJackpot = jackpot !== null && ballColor === jackpot;
+    let points = CONFIG.pointsPerMatch * multiplier(s.combo);
+    if (hitJackpot) points *= CONFIG.jackpot.pointsMultiplier;
+    if (s.turboTime > 0) points *= CONFIG.turbo.pointsMultiplier;
     s.score += points;
-    return { result: ballColor === s.color ? 'match' : 'rainbow', points };
+    return { result: hitJackpot ? 'jackpot' : ballColor === target ? 'match' : 'rainbow', points };
   }
   if (s.shield) {
     s.shield = false;
@@ -71,18 +101,32 @@ export function resolveRow(s: RunState, ballColor: ColorId): { result: RowResult
  * Rolling over a power-up instead of a ball: safe (no heart lost, combo kept) but no points for
  * that row. Returns bonus points (a heart with full lives turns into points).
  */
-export function takePickupRow(s: RunState, kind: PowerKind): number {
-  s.rowsPassed++;
-  if (s.rainbowRows > 0) s.rainbowRows--;
-  return applyPickup(s, kind);
+export function takePickupRow(s: RunState, kind: PowerKind, color?: ColorId): number {
+  passRow(s);
+  return applyPickup(s, kind, color);
+}
+
+/** Jumping over a row: safe, keeps the combo, scores nothing. A Jackpot waiting for that row is lost. */
+export function skipRow(s: RunState): void {
+  passRow(s);
+}
+
+/** Spends one jump. Returns false if you have none. */
+export function useJump(s: RunState): boolean {
+  if (s.jumps <= 0) return false;
+  s.jumps--;
+  return true;
 }
 
 export function passColorPad(s: RunState, color: ColorId): void {
   s.color = color;
 }
 
-/** Applies a power-up. Returns bonus points (a heart with full lives turns into points). */
-export function applyPickup(s: RunState, kind: PowerKind): number {
+/**
+ * Applies a power-up. `color` is the Jackpot color (Jackpot only).
+ * Returns bonus points (a heart with full lives turns into points).
+ */
+export function applyPickup(s: RunState, kind: PowerKind, color?: ColorId): number {
   switch (kind) {
     case 'rainbow':
       s.rainbowRows = CONFIG.rainbowRows;
@@ -100,21 +144,34 @@ export function applyPickup(s: RunState, kind: PowerKind): number {
       }
       s.score += CONFIG.heartBonusPoints;
       return CONFIG.heartBonusPoints;
+    case 'jump':
+      s.jumps = Math.min(CONFIG.jump.max, s.jumps + CONFIG.jump.charges);
+      return 0;
+    case 'jackpot':
+      if (color !== undefined) s.jackpotColor = color;
+      return 0;
+    case 'turbo':
+      s.turboTime = CONFIG.turbo.seconds;
+      return 0;
+    case 'magnet':
+      s.magnetRows = CONFIG.magnetRows;
+      return 0;
   }
 }
 
 export function tickRun(s: RunState, dt: number): void {
   if (s.slowmoTime > 0) s.slowmoTime = Math.max(0, s.slowmoTime - dt);
+  if (s.turboTime > 0) s.turboTime = Math.max(0, s.turboTime - dt);
 }
 
-/** Target speed in meters per second after `rowsPassed` rows (before slow motion). */
+/** Target speed in meters per second after `rowsPassed` rows (before slow motion and turbo). */
 export function speedForRows(rowsPassed: number): number {
   const { startMetersPerSec: start, maxMetersPerSec: max, rampRows } = CONFIG.speed;
   return start + (max - start) * (1 - Math.exp(-rowsPassed / rampRows));
 }
 
 export function currentSpeed(s: RunState): number {
-  return speedForRows(s.rowsPassed) * (s.slowmoTime > 0 ? CONFIG.slowmo.factor : 1);
+  return speedForRows(s.rowsPassed) * (s.slowmoTime > 0 ? CONFIG.slowmo.factor : 1) * (s.turboTime > 0 ? CONFIG.turbo.factor : 1);
 }
 
 export function levelOf(s: RunState): number {

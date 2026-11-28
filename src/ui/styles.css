@@ -256,6 +256,12 @@ button {
   border-color: rgba(255, 255, 255, 0.55);
 }
 
+.you.jackpot {
+  border-color: #ffd25a;
+  box-shadow: 0 0 0 2px rgba(255, 210, 90, 0.35), 0 0 18px rgba(255, 210, 90, 0.45);
+  color: #ffe9a8;
+}
+
 .you.rainbow .dot {
   background: conic-gradient(#ff2d55, #ffd02a, #2ee07a, #2f86ff, #b455ff, #ff2d55) !important;
 }
@@ -285,6 +291,16 @@ button {
   font-size: 14px;
   font-weight: 800;
   text-shadow: none;
+}
+
+.power small {
+  font-size: 11px;
+  font-weight: 800;
+  opacity: 0.75;
+  padding: 0 5px;
+  border: 1px solid rgba(255, 255, 255, 0.5);
+  border-radius: 6px;
+  margin-left: 2px;
 }
 
 .lives {
@@ -372,6 +388,67 @@ button {
 }
 
 body.steer-touch .touch-btn {
+  display: grid;
+}
+
+/* Touch mode Jump button: bottom center, only while you have jumps. */
+.touch-jump {
+  display: none;
+  position: fixed;
+  left: 50%;
+  bottom: calc(30px + var(--safe-bottom));
+  transform: translateX(-50%);
+  width: clamp(86px, 23vw, 116px);
+  height: clamp(66px, 17vw, 86px);
+  place-items: center;
+  align-content: center;
+  gap: 0;
+  padding: 0;
+  border-radius: 24px;
+  background: rgba(60, 120, 20, 0.5);
+  border: 2px solid #a8ff6a;
+  color: #fff;
+  font: inherit;
+  font-weight: 800;
+  font-size: 14px;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  box-shadow: 0 8px 24px rgba(10, 6, 40, 0.35), 0 0 18px rgba(168, 255, 106, 0.35);
+  pointer-events: auto;
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.touch-jump svg {
+  width: 34px;
+  height: 34px;
+  fill: none;
+  stroke: #fff;
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.touch-jump b {
+  color: #d6ffb8;
+}
+
+.touch-jump:active {
+  transform: translateX(-50%) scale(0.92);
+  background: rgba(120, 220, 60, 0.65);
+}
+
+.touch-jump.intro {
+  animation: jump-me 0.8s ease-in-out 2;
+}
+
+@keyframes jump-me {
+  50% {
+    transform: translateX(-50%) scale(1.12);
+  }
+}
+
+body.steer-touch .touch-jump.on {
   display: grid;
 }
 

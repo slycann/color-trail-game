@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CONFIG } from '../../src/config';
+import { CONFIG, POWER_KINDS } from '../../src/config';
 import { NO_BALL, RowPlanner, colorCountForRow, levelForRow } from '../../src/game/rows';
 
 const ROWS = 600;
@@ -79,8 +79,32 @@ describe('RowPlanner', () => {
         expect(rows[i - 1]?.pickup).toBeUndefined();
       });
     }
-    expect(count).toBeGreaterThan(200);
-    expect([...kinds].sort()).toEqual(['heart', 'rainbow', 'shield', 'slowmo']);
+    expect(count).toBeGreaterThan(700); // about 1 row in 7 across 6,000 rows
+    expect([...kinds].sort()).toEqual([...POWER_KINDS].sort());
+  });
+
+  it('after a Jackpot there is exactly one ball of the Jackpot color too, within reach, and never a color pad', () => {
+    let jackpots = 0;
+    for (let seed = 1; seed <= 40; seed++) {
+      const rows = plan(seed);
+      rows.forEach((r, i) => {
+        const prev = rows[i - 1];
+        if (prev?.pickup?.kind === 'jackpot') {
+          jackpots++;
+          const jc = prev.pickup.color!;
+          expect(jc).not.toBe(prev.targetColor);
+          expect(r.colorChange).toBeUndefined();
+          expect(r.pickup).toBeUndefined();
+          expect(r.jackpot).toEqual({ color: jc, lane: r.balls.indexOf(jc) });
+          expect(r.balls.filter((c) => c === jc)).toHaveLength(1);
+          expect(r.balls.filter((c) => c === r.targetColor)).toHaveLength(1);
+          expect(Math.abs(r.jackpot!.lane - prev.pickup.lane)).toBeLessThanOrEqual(1);
+        } else {
+          expect(r.jackpot).toBeUndefined();
+        }
+      });
+    }
+    expect(jackpots).toBeGreaterThan(100);
   });
 
   it('is repeatable for the same seed', () => {

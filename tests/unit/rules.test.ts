@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CONFIG } from '../../src/config';
-import { applyPickup, currentSpeed, multiplier, newRun, passColorPad, resolveRow, speedForRows, takePickupRow, tickRun } from '../../src/game/rules';
+import { applyPickup, currentSpeed, multiplier, newRun, passColorPad, resolveRow, skipRow, speedForRows, takePickupRow, targetColor, tickRun, useJump } from '../../src/game/rules';
 
 describe('rules', () => {
   it('matching scores points and builds the combo multiplier', () => {
@@ -91,5 +91,64 @@ describe('rules', () => {
     expect(currentSpeed(s)).toBeCloseTo(start * CONFIG.slowmo.factor);
     tickRun(s, CONFIG.slowmo.seconds + 0.1);
     expect(currentSpeed(s)).toBeCloseTo(start);
+  });
+
+  it('Jackpot: the shown color counts for the next ball only, worth 10x; then your own color is back', () => {
+    const s = newRun(0);
+    takePickupRow(s, 'jackpot', 2);
+    expect(targetColor(s)).toBe(2);
+    expect(resolveRow(s, 2)).toEqual({ result: 'jackpot', points: CONFIG.pointsPerMatch * CONFIG.jackpot.pointsMultiplier });
+    expect(targetColor(s)).toBe(0);
+    expect(resolveRow(s, 0).result).toBe('match');
+    // With a combo going, the 10x multiplies the combo points.
+    for (let i = 0; i < 10; i++) resolveRow(s, 0);
+    takePickupRow(s, 'jackpot', 1);
+    expect(resolveRow(s, 1).points).toBe(CONFIG.pointsPerMatch * 2 * CONFIG.jackpot.pointsMultiplier);
+  });
+
+  it('Jackpot: your own color is wrong for that one ball, and a miss costs a heart as usual', () => {
+    const s = newRun(0);
+    takePickupRow(s, 'jackpot', 2);
+    expect(resolveRow(s, 0).result).toBe('miss');
+    expect(s.lives).toBe(CONFIG.lives - 1);
+    expect(s.jackpotColor).toBeNull();
+  });
+
+  it('Jump: gives jumps up to the max; jumping a row is safe, keeps the combo and uses up a waiting Jackpot', () => {
+    const s = newRun(0);
+    expect(useJump(s)).toBe(false);
+    applyPickup(s, 'jump');
+    expect(s.jumps).toBe(CONFIG.jump.charges);
+    applyPickup(s, 'jump');
+    expect(s.jumps).toBe(CONFIG.jump.max);
+    for (let i = 0; i < 4; i++) resolveRow(s, 0);
+    expect(useJump(s)).toBe(true);
+    expect(s.jumps).toBe(CONFIG.jump.max - 1);
+    const before = { score: s.score, combo: s.combo, lives: s.lives };
+    takePickupRow(s, 'jackpot', 1);
+    skipRow(s);
+    expect(s).toMatchObject(before);
+    expect(s.jackpotColor).toBeNull();
+    expect(s.rowsPassed).toBe(6);
+  });
+
+  it('Turbo: faster for a few seconds and matches score double', () => {
+    const s = newRun(0);
+    applyPickup(s, 'turbo');
+    expect(currentSpeed(s)).toBeCloseTo(CONFIG.speed.startMetersPerSec * CONFIG.turbo.factor);
+    expect(resolveRow(s, 0).points).toBe(CONFIG.pointsPerMatch * CONFIG.turbo.pointsMultiplier);
+    tickRun(s, CONFIG.turbo.seconds + 0.1);
+    expect(currentSpeed(s)).toBeCloseTo(speedForRows(1));
+    expect(resolveRow(s, 0).points).toBe(CONFIG.pointsPerMatch);
+  });
+
+  it('Magnet counts down one per row, however the row is passed', () => {
+    const s = newRun(0);
+    applyPickup(s, 'magnet');
+    resolveRow(s, 0);
+    resolveRow(s, 1);
+    skipRow(s);
+    takePickupRow(s, 'shield');
+    expect(s.magnetRows).toBe(CONFIG.magnetRows - 4);
   });
 });

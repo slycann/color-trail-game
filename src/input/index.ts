@@ -50,6 +50,8 @@ export class InputHub {
       if (!e.repeat) this.emit({ kind: 'step', dir: -1 });
     } else if (k === 'ArrowRight' || k === 'd' || k === 'D') {
       if (!e.repeat) this.emit({ kind: 'step', dir: 1 });
+    } else if (k === 'ArrowUp' || k === 'w' || k === 'W') {
+      if (!e.repeat) this.emit({ kind: 'jump' });
     } else if (k === ' ' || k === 'Enter') {
       if (!e.repeat) this.emit({ kind: 'confirm' });
     } else if (k === 'Escape' || k === 'p' || k === 'P') {
@@ -89,8 +91,12 @@ export class InputHub {
       this.emit({ kind: 'step', dir: e.clientX < window.innerWidth / 2 ? -1 : 1 });
     } else if (this.mode === 'mouse' && e.pointerType === 'mouse') {
       const lane = mouseLane(e.clientX, window.innerWidth);
-      this.lastMouseLane = lane;
-      this.emit({ kind: 'lane', lane });
+      if (lane !== this.lastMouseLane) {
+        this.lastMouseLane = lane;
+        this.emit({ kind: 'lane', lane });
+      }
+      // In mouse mode a click jumps.
+      this.emit({ kind: 'jump' });
     }
   }
 }

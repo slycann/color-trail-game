@@ -87,6 +87,32 @@ class Sfx {
     [0, 4, 7, 12].forEach((s, i) => this.tone(659.25 * Math.pow(2, s / 12), 0.14, 'triangle', 0.25, i * 0.05));
   }
 
+  jump(): void {
+    this.tone(320, 0.22, 'sine', 0.22, 0, 760);
+    this.noise(0.12, 0.08, 3000);
+  }
+
+  land(): void {
+    this.tone(140, 0.12, 'sine', 0.25, 0, 80);
+    this.noise(0.08, 0.15, 500);
+  }
+
+  /** Big coin-shower arpeggio for a Jackpot hit. */
+  jackpot(): void {
+    [0, 4, 7, 12, 16, 19, 24].forEach((s, i) => this.tone(659.25 * Math.pow(2, s / 12), 0.2, 'square', 0.12, i * 0.045));
+    [0, 7, 12].forEach((s, i) => this.tone(1318.5 * Math.pow(2, s / 12), 0.25, 'triangle', 0.12, 0.3 + i * 0.06));
+  }
+
+  turbo(): void {
+    this.tone(110, 0.45, 'sawtooth', 0.14, 0, 440);
+    this.noise(0.35, 0.1, 1400);
+  }
+
+  magnet(): void {
+    this.tone(520, 0.12, 'sine', 0.18, 0, 260);
+    this.tone(520, 0.12, 'sine', 0.18, 0.12, 260);
+  }
+
   move(): void {
     this.tone(1200, 0.035, 'sine', 0.05);
   }

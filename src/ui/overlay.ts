@@ -26,8 +26,12 @@ export interface OverlayActions {
   quit(): void;
   toggleMute(): void;
   pause(): void;
+  jump(): void;
   screenChanged(id: ScreenId): void;
 }
+
+/** Shown next to your jump count in the HUD. */
+const JUMP_KEY: Record<ControlMode, string> = { keyboard: '↑', mouse: 'click', touch: '', gamepad: 'A' };
 
 export class Overlay {
   screen: ScreenId = 'menu';
@@ -47,6 +51,8 @@ export class Overlay {
   private flashTimer = 0;
   private lastNext: ColorId | null = null;
   private arrowTimers = [0, 0];
+  private lastJumps = 0;
+  private mode: ControlMode = 'keyboard';
 
   constructor(private act: OverlayActions) {
     // Title letters in the ball colors.
@@ -75,6 +81,12 @@ export class Overlay {
     $('quitBtn').addEventListener('click', () => act.quit());
     $('pauseBtn').addEventListener('click', () => act.pause());
     $('muteBtn').addEventListener('click', () => act.toggleMute());
+    // Touch Jump button: react on touch-down so it feels instant.
+    $('touchJump').addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      act.jump();
+    });
     $('howBtn').addEventListener('click', () => this.show('how'));
     $('installBtn').addEventListener('click', () => this.show('install'));
     for (const b of document.querySelectorAll('[data-back]')) b.addEventListener('click', () => this.show('menu'));
@@ -101,6 +113,8 @@ export class Overlay {
         btn.appendChild(tag);
       }
     }
+    this.mode = mode;
+    this.lastPowers = '-';
     document.body.classList.toggle('steer-mouse', mode === 'mouse');
     document.body.classList.toggle('steer-touch', mode === 'touch');
   }
@@ -146,27 +160,47 @@ export class Overlay {
     }
 
     const you = $('you');
+    const jackpot = s.jackpotColor;
     you.classList.toggle('rainbow', rainbow);
-    $('youDot').style.background = COLORS[s.color].css;
-    $('youName').textContent = rainbow ? 'Any color!' : COLORS[s.color].name;
+    you.classList.toggle('jackpot', jackpot !== null);
+    $('youDot').style.background = COLORS[jackpot ?? s.color].css;
+    $('youName').textContent = rainbow ? 'Any color!' : jackpot !== null ? `${COLORS[jackpot].name} · ${CONFIG.jackpot.pointsMultiplier}×` : COLORS[s.color].name;
     // Heads-up when a color pad is coming: "Red → Green".
     const next = $('youNext');
     if (nextColor !== null && nextColor !== this.lastNext) {
       $('youNextDot').style.background = COLORS[nextColor].css;
       $('youNextName').textContent = COLORS[nextColor].name;
     }
-    next.classList.toggle('hidden', nextColor === null);
-    you.classList.toggle('upcoming', nextColor !== null);
+    // While a Jackpot is waiting, the chip shows just that, to keep it simple.
+    const showNext = nextColor !== null && jackpot === null;
+    next.classList.toggle('hidden', !showNext);
+    you.classList.toggle('upcoming', showNext);
     this.lastNext = nextColor;
 
     const powers: string[] = [];
     if (s.shield) powers.push('🛡️ Shield');
     if (s.rainbowRows > 0) powers.push(`🌈 ${s.rainbowRows}`);
     if (s.slowmoTime > 0) powers.push(`⏳ ${Math.ceil(s.slowmoTime)}s`);
+    if (s.turboTime > 0) powers.push(`⚡ ${Math.ceil(s.turboTime)}s`);
+    if (s.magnetRows > 0) powers.push(`🧲 ${s.magnetRows}`);
+    if (s.jumps > 0) powers.push(`🦘 ×${s.jumps}${JUMP_KEY[this.mode] ? ` <small>${JUMP_KEY[this.mode]}</small>` : ''}`);
     const key = powers.join('|');
     if (key !== this.lastPowers) {
       $('powers').innerHTML = powers.map((p) => `<span class="power">${p}</span>`).join('');
       this.lastPowers = key;
+    }
+
+    // Touch mode: a Jump button appears while you have jumps.
+    if (s.jumps !== this.lastJumps) {
+      const jb = $('touchJump');
+      jb.classList.toggle('on', s.jumps > 0);
+      $('touchJumpCount').textContent = `×${s.jumps}`;
+      if (s.jumps > this.lastJumps) {
+        jb.classList.remove('intro');
+        void jb.offsetWidth;
+        jb.classList.add('intro');
+      }
+      this.lastJumps = s.jumps;
     }
   }
 
@@ -174,6 +208,7 @@ export class Overlay {
     this.lastLives = -1;
     this.lastMult = 0;
     this.lastPowers = '-';
+    this.lastJumps = -1;
   }
 
   /** Lights up the left or right touch button. */

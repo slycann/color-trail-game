@@ -133,13 +133,21 @@ export class PlayerBall {
     this.pulseT = 1;
   }
 
-  /** Places the ball on the road. `rolled` is total meters traveled (for the spin), `lean` tilts it while changing lanes. */
-  update(path: TrackPath, d: number, lateral: number, lean: number, rolled: number, dt: number): void {
+  /**
+   * Places the ball on the road. `rolled` is total meters traveled (for the spin), `lean` tilts it
+   * while changing lanes, `lift` raises it off the road during a jump.
+   */
+  update(path: TrackPath, d: number, lateral: number, lean: number, rolled: number, dt: number, lift = 0): void {
     const f = path.frameAt(d, this.f);
     this.group.position.copy(f.pos).addScaledVector(f.right, lateral);
     orientToFrame(this.group, f);
     this.group.rotateZ(-lean);
     this.roll.rotation.x = -rolled / CONFIG.playerRadius;
+    const r = CONFIG.playerRadius;
+    this.roll.position.y = r + lift;
+    this.shieldMesh.position.y = r + lift;
+    this.aura.scale.setScalar(1 / (1 + lift * 0.35));
+    this.auraMat.opacity = 0.9 / (1 + lift * 0.6);
 
     if (this.pulseT > 0) this.pulseT = Math.max(0, this.pulseT - dt * 5);
     const s = 1 + Math.sin(this.pulseT * Math.PI) * 0.22;
@@ -332,14 +340,116 @@ function rainbowGeometry(): THREE.BufferGeometry {
   return geo;
 }
 
-const pickupLook: Record<PowerKind, { geo: THREE.BufferGeometry; mat: THREE.Material }> = {
-  rainbow: { geo: rainbowGeometry(), mat: new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.25, emissive: 0x333333 }) },
-  shield: {
-    geo: new THREE.OctahedronGeometry(0.5, 0),
-    mat: new THREE.MeshStandardMaterial({ color: 0x8ff3ff, emissive: 0x2fbfff, emissiveIntensity: 0.7, flatShading: true, roughness: 0.1, transparent: true, opacity: 0.9 }),
-  },
-  slowmo: { geo: hourglassGeometry(), mat: new THREE.MeshStandardMaterial({ color: 0xf4f1ff, emissive: 0x7a6cff, emissiveIntensity: 0.5, roughness: 0.2, metalness: 0.3 }) },
-  heart: { geo: heartGeometry(), mat: new THREE.MeshStandardMaterial({ color: 0xff5a8a, emissive: 0xff2d6a, emissiveIntensity: 0.45, roughness: 0.25 }) },
+function chevronsGeometry(): THREE.BufferGeometry {
+  // Two stacked "^" chevrons: jump up.
+  const shapes = [0, 0.36].map((y) => {
+    const s = new THREE.Shape();
+    s.moveTo(0, 0.25 + y);
+    s.lineTo(0.5, -0.25 + y);
+    s.lineTo(0.5, -0.5 + y);
+    s.lineTo(0, 0 + y);
+    s.lineTo(-0.5, -0.5 + y);
+    s.lineTo(-0.5, -0.25 + y);
+    s.closePath();
+    return s;
+  });
+  const geo = new THREE.ExtrudeGeometry(shapes, { depth: 0.2, bevelEnabled: true, bevelThickness: 0.05, bevelSize: 0.04, bevelSegments: 2 });
+  geo.center();
+  return geo;
+}
+
+function boltGeometry(): THREE.BufferGeometry {
+  const s = new THREE.Shape();
+  const pts: [number, number][] = [
+    [0.14, 0.62],
+    [-0.34, 0.0],
+    [-0.04, 0.0],
+    [-0.18, -0.62],
+    [0.34, 0.08],
+    [0.04, 0.08],
+  ];
+  s.moveTo(...pts[0]);
+  for (const p of pts.slice(1)) s.lineTo(...p);
+  s.closePath();
+  const geo = new THREE.ExtrudeGeometry(s, { depth: 0.2, bevelEnabled: true, bevelThickness: 0.05, bevelSize: 0.04, bevelSegments: 2 });
+  geo.center();
+  return geo;
+}
+
+const goldMat = new THREE.MeshStandardMaterial({ color: 0xffd25a, emissive: 0xffa200, emissiveIntensity: 0.45, metalness: 0.7, roughness: 0.25 });
+const magnetRed = new THREE.MeshStandardMaterial({ color: 0xff3b3b, emissive: 0xc0102a, emissiveIntensity: 0.4, roughness: 0.3 });
+const magnetTip = new THREE.MeshStandardMaterial({ color: 0xeef0ff, emissive: 0x8890b0, emissiveIntensity: 0.3, metalness: 0.6, roughness: 0.2 });
+
+function magnetIcon(): THREE.Object3D {
+  // A horseshoe magnet, tips up.
+  const g = new THREE.Group();
+  const R = 0.3;
+  const tube = 0.13;
+  const arc = new THREE.Mesh(new THREE.TorusGeometry(R, tube, 12, 24, Math.PI), magnetRed);
+  arc.rotation.z = Math.PI; // open side up
+  g.add(arc);
+  const legGeo = new THREE.CylinderGeometry(tube, tube, 0.26, 16);
+  const tipGeo = new THREE.CylinderGeometry(tube, tube, 0.18, 16);
+  for (const x of [-R, R]) {
+    const leg = new THREE.Mesh(legGeo, magnetRed);
+    leg.position.set(x, 0.13, 0);
+    const tip = new THREE.Mesh(tipGeo, magnetTip);
+    tip.position.set(x, 0.35, 0);
+    g.add(leg, tip);
+  }
+  g.position.y = -0.08;
+  const wrap = new THREE.Group();
+  wrap.add(g);
+  return wrap;
+}
+
+const jackpotRingGeo = new THREE.TorusGeometry(0.62, 0.07, 10, 40);
+const jackpotBallGeo = new THREE.SphereGeometry(0.4, 28, 18);
+
+function jackpotIcon(color: ColorId): THREE.Object3D {
+  // A ball of the Jackpot color inside a spinning gold ring.
+  const g = new THREE.Group();
+  g.add(new THREE.Mesh(jackpotBallGeo, ballMaterials[color]));
+  const ring = new THREE.Mesh(jackpotRingGeo, goldMat);
+  ring.rotation.x = Math.PI / 2.6;
+  g.add(ring);
+  return g;
+}
+
+function labelTexture(text: string, fill: string): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 128;
+  const g = c.getContext('2d')!;
+  g.font = '900 92px system-ui, -apple-system, sans-serif';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.lineJoin = 'round';
+  g.lineWidth = 14;
+  g.strokeStyle = 'rgba(40, 20, 0, 0.85)';
+  g.strokeText(text, 128, 68);
+  g.fillStyle = fill;
+  g.fillText(text, 128, 68);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+const jackpotLabelTex = labelTexture(`${CONFIG.jackpot.pointsMultiplier}×`, '#ffd25a');
+
+const simpleLook = (geo: THREE.BufferGeometry, mat: THREE.Material) => () => new THREE.Mesh(geo, mat);
+
+const pickupIcon: Record<PowerKind, (color: ColorId) => THREE.Object3D> = {
+  rainbow: simpleLook(rainbowGeometry(), new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.25, emissive: 0x333333 })),
+  shield: simpleLook(
+    new THREE.OctahedronGeometry(0.5, 0),
+    new THREE.MeshStandardMaterial({ color: 0x8ff3ff, emissive: 0x2fbfff, emissiveIntensity: 0.7, flatShading: true, roughness: 0.1, transparent: true, opacity: 0.9 }),
+  ),
+  slowmo: simpleLook(hourglassGeometry(), new THREE.MeshStandardMaterial({ color: 0xf4f1ff, emissive: 0x7a6cff, emissiveIntensity: 0.5, roughness: 0.2, metalness: 0.3 })),
+  heart: simpleLook(heartGeometry(), new THREE.MeshStandardMaterial({ color: 0xff5a8a, emissive: 0xff2d6a, emissiveIntensity: 0.45, roughness: 0.25 })),
+  jump: simpleLook(chevronsGeometry(), new THREE.MeshStandardMaterial({ color: 0xa8ff6a, emissive: 0x4fdc1a, emissiveIntensity: 0.5, roughness: 0.25 })),
+  jackpot: jackpotIcon,
+  turbo: simpleLook(boltGeometry(), new THREE.MeshStandardMaterial({ color: 0xffb02e, emissive: 0xff7a00, emissiveIntensity: 0.6, roughness: 0.25 })),
+  magnet: magnetIcon,
 };
 const ringGeo = new THREE.RingGeometry(0.75, 1.0, 32);
 const BEAM_H = 9;
@@ -355,26 +465,42 @@ const beamGeo = (() => {
   geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   return geo;
 })();
-const beamColor: Record<PowerKind, number> = { rainbow: 0xffffff, shield: 0x5fe8ff, slowmo: 0xa99cff, heart: 0xff5a8a };
+/** Each power-up's signature color (light beam, sparkles). */
+export const PICKUP_COLORS: Record<PowerKind, number> = {
+  rainbow: 0xffffff,
+  shield: 0x5fe8ff,
+  slowmo: 0xa99cff,
+  heart: 0xff5a8a,
+  jump: 0x9dff5a,
+  jackpot: 0xffd25a,
+  turbo: 0xff9a2a,
+  magnet: 0xff4d4d,
+};
 const beamMats = Object.fromEntries(
-  (Object.keys(beamColor) as PowerKind[]).map((k) => [
+  (Object.keys(PICKUP_COLORS) as PowerKind[]).map((k) => [
     k,
-    new THREE.MeshBasicMaterial({ color: beamColor[k], vertexColors: true, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }),
+    new THREE.MeshBasicMaterial({ color: PICKUP_COLORS[k], vertexColors: true, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }),
   ]),
 ) as Record<PowerKind, THREE.MeshBasicMaterial>;
 const ringMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.8, side: THREE.DoubleSide, depthWrite: false });
 
+const FLAT_ICONS = new Set<PowerKind>(['heart', 'jump', 'turbo']);
+
 /** Power-ups float at about ball height so they read as part of the row. */
 const PICKUP_Y = 1.0;
 
-export function makePickup(kind: PowerKind): THREE.Group {
+/** Builds a power-up. `color` is the Jackpot's color (Jackpot only). */
+export function makePickup(kind: PowerKind, color: ColorId = 0): THREE.Group {
   const g = new THREE.Group();
-  const look = pickupLook[kind];
-  const icon = new THREE.Mesh(look.geo, look.mat);
+  const icon = pickupIcon[kind](color);
   icon.name = 'icon';
   icon.position.y = PICKUP_Y;
   icon.scale.setScalar(1.6);
-  icon.castShadow = true;
+  // Flat shapes rock to face the player instead of spinning, so they never show up edge-on.
+  icon.userData.flat = FLAT_ICONS.has(kind);
+  icon.traverse((o) => {
+    if (o instanceof THREE.Mesh) o.castShadow = true;
+  });
   const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0xffffff, transparent: true, opacity: 0.55, depthWrite: false, blending: THREE.AdditiveBlending }));
   glow.position.y = PICKUP_Y;
   glow.scale.setScalar(3.6);
@@ -386,14 +512,24 @@ export function makePickup(kind: PowerKind): THREE.Group {
   beam.position.y = BEAM_H / 2;
   beam.renderOrder = 2;
   g.add(icon, glow, ring, beam);
+  if (kind === 'jackpot') {
+    // "10x" floating above, so it's clear what the Jackpot is worth.
+    const label = new THREE.Sprite(new THREE.SpriteMaterial({ map: jackpotLabelTex, transparent: true, depthWrite: false }));
+    label.name = 'label';
+    label.position.y = PICKUP_Y + 1.75;
+    label.scale.set(1.9, 0.95, 1);
+    g.add(label);
+  }
   return g;
 }
 
 export function animatePickup(g: THREE.Group, time: number): void {
   const icon = g.getObjectByName('icon');
   if (!icon) return;
-  icon.rotation.y = time * 2.2;
+  icon.rotation.y = icon.userData.flat ? Math.sin(time * 2.4) * 0.35 : time * 2.2;
   icon.position.y = PICKUP_Y + Math.sin(time * 3) * 0.12;
+  const label = g.getObjectByName('label');
+  if (label) label.position.y = PICKUP_Y + 1.75 + Math.sin(time * 3 + 1) * 0.08;
 }
 
 // ---------------------------------------------------------------------------------------------
