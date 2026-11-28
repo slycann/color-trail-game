@@ -1,0 +1,240 @@
+// The HTML layer over the 3D scene: menus, HUD, banners and flashes.
+
+import { COLORS, CONFIG, type ColorId } from '../config';
+import type { ControlMode } from '../input/types';
+import type { RunState } from '../game/rules';
+import { multiplier } from '../game/rules';
+
+export type ScreenId = 'menu' | 'how' | 'install' | 'pause' | 'over' | null;
+
+const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+
+export const MODES: ControlMode[] = ['keyboard', 'mouse', 'touch', 'gamepad'];
+
+export const MODE_HINTS: Record<ControlMode, string> = {
+  keyboard: '← → to change lanes',
+  mouse: 'Move the mouse left and right to steer',
+  touch: 'Tap the left or right side to change lanes',
+  gamepad: 'D-pad, left stick or bumpers to change lanes',
+};
+
+export interface OverlayActions {
+  play(): void;
+  selectMode(mode: ControlMode): void;
+  resume(): void;
+  restart(): void;
+  quit(): void;
+  toggleMute(): void;
+  pause(): void;
+  screenChanged(id: ScreenId): void;
+}
+
+export class Overlay {
+  screen: ScreenId = 'menu';
+  private screens = {
+    menu: $('menu'),
+    how: $('how'),
+    install: $('install'),
+    pause: $('pause'),
+    over: $('over'),
+  };
+  private hud = $('hud');
+  private bannerTimer = 0;
+  private hintTimer = 0;
+  private lastLives: number = CONFIG.lives;
+  private lastMult = 1;
+  private lastPowers = '';
+  private flashTimer = 0;
+  private lastNext: ColorId | null = null;
+
+  constructor(private act: OverlayActions) {
+    // Title letters in the ball colors.
+    const title = $('title');
+    const text = title.textContent ?? '';
+    title.textContent = '';
+    let ci = 0;
+    [...text].forEach((ch, i) => {
+      const s = document.createElement('span');
+      s.textContent = ch === ' ' ? '\u00a0' : ch;
+      if (ch !== ' ') {
+        s.style.color = COLORS[ci++ % COLORS.length].css;
+        s.style.animationDelay = `${i * 0.08}s`;
+      }
+      title.appendChild(s);
+    });
+
+    for (const btn of document.querySelectorAll<HTMLButtonElement>('.mode')) {
+      btn.addEventListener('click', () => act.selectMode(btn.dataset.mode as ControlMode));
+    }
+    $('playBtn').addEventListener('click', () => act.play());
+    $('againBtn').addEventListener('click', () => act.play());
+    $('menuBtn').addEventListener('click', () => act.quit());
+    $('resumeBtn').addEventListener('click', () => act.resume());
+    $('restartBtn').addEventListener('click', () => act.restart());
+    $('quitBtn').addEventListener('click', () => act.quit());
+    $('pauseBtn').addEventListener('click', () => act.pause());
+    $('muteBtn').addEventListener('click', () => act.toggleMute());
+    $('howBtn').addEventListener('click', () => this.show('how'));
+    $('installBtn').addEventListener('click', () => this.show('install'));
+    for (const b of document.querySelectorAll('[data-back]')) b.addEventListener('click', () => this.show('menu'));
+  }
+
+  show(id: ScreenId): void {
+    this.screen = id;
+    for (const [k, el] of Object.entries(this.screens)) el.classList.toggle('hidden', k !== id);
+    this.act.screenChanged(id);
+  }
+
+  showHud(on: boolean): void {
+    this.hud.classList.toggle('hidden', !on);
+  }
+
+  setMode(mode: ControlMode, recommended: ControlMode | null): void {
+    for (const btn of document.querySelectorAll<HTMLButtonElement>('.mode')) {
+      btn.classList.toggle('selected', btn.dataset.mode === mode);
+      btn.querySelector('.rec')?.remove();
+      if (recommended && btn.dataset.mode === recommended && btn.closest('#modes')) {
+        const tag = document.createElement('span');
+        tag.className = 'rec';
+        tag.textContent = 'Suggested';
+        btn.appendChild(tag);
+      }
+    }
+    document.body.classList.toggle('steer-mouse', mode === 'mouse');
+  }
+
+  setPadStatus(text: string): void {
+    $('padStatus').textContent = text;
+  }
+
+  setBest(best: number, rows: number): void {
+    $('menuBest').textContent = best > 0 ? `Best: ${best.toLocaleString()} · ${rows} rows` : '';
+  }
+
+  setMuted(m: boolean): void {
+    $('muteBtn').textContent = m ? 'Sound: off' : 'Sound: on';
+  }
+
+  /** Updates the HUD from the run state. Cheap enough to call every frame. */
+  updateHud(s: RunState, rainbow: boolean, nextColor: ColorId | null = null): void {
+    $('score').textContent = s.score.toLocaleString();
+    const m = multiplier(s.combo);
+    const mult = $('mult');
+    if (m !== this.lastMult) {
+      mult.className = `mult x${m}`;
+      mult.textContent = `x${m}`;
+      if (m > this.lastMult) {
+        mult.classList.add('bump');
+        setTimeout(() => mult.classList.remove('bump'), 160);
+      }
+      this.lastMult = m;
+    }
+    $('comboCount').textContent = s.combo >= 3 ? `${s.combo} in a row` : '';
+
+    if (s.lives !== this.lastLives || !$('lives').childElementCount) {
+      const lives = $('lives');
+      lives.innerHTML = '';
+      for (let i = 0; i < CONFIG.maxLives; i++) {
+        const h = document.createElement('span');
+        h.className = 'heart' + (i < s.lives ? '' : ' empty') + (i === s.lives && s.lives < this.lastLives ? ' lost' : '');
+        h.textContent = '♥';
+        lives.appendChild(h);
+      }
+      this.lastLives = s.lives;
+    }
+
+    const you = $('you');
+    you.classList.toggle('rainbow', rainbow);
+    $('youDot').style.background = COLORS[s.color].css;
+    $('youName').textContent = rainbow ? 'Any color!' : COLORS[s.color].name;
+    // Heads-up when a color pad is coming: "Red → Green".
+    const next = $('youNext');
+    if (nextColor !== null && nextColor !== this.lastNext) {
+      $('youNextDot').style.background = COLORS[nextColor].css;
+      $('youNextName').textContent = COLORS[nextColor].name;
+    }
+    next.classList.toggle('hidden', nextColor === null);
+    you.classList.toggle('upcoming', nextColor !== null);
+    this.lastNext = nextColor;
+
+    const powers: string[] = [];
+    if (s.shield) powers.push('🛡️ Shield');
+    if (s.rainbowRows > 0) powers.push(`🌈 ${s.rainbowRows}`);
+    if (s.slowmoTime > 0) powers.push(`⏳ ${Math.ceil(s.slowmoTime)}s`);
+    const key = powers.join('|');
+    if (key !== this.lastPowers) {
+      $('powers').innerHTML = powers.map((p) => `<span class="power">${p}</span>`).join('');
+      this.lastPowers = key;
+    }
+  }
+
+  resetHud(): void {
+    this.lastLives = -1;
+    this.lastMult = 0;
+    this.lastPowers = '-';
+  }
+
+  bumpColor(): void {
+    const you = $('you');
+    you.classList.remove('bump');
+    void you.offsetWidth;
+    you.classList.add('bump');
+  }
+
+  banner(text: string, color = '#fff', ms = 1300): void {
+    const b = $('banner');
+    b.textContent = text;
+    b.style.color = color;
+    b.classList.add('on');
+    clearTimeout(this.bannerTimer);
+    this.bannerTimer = window.setTimeout(() => b.classList.remove('on'), ms);
+  }
+
+  hint(text: string, ms = 3200): void {
+    const h = $('hint');
+    h.textContent = text;
+    h.classList.add('on');
+    clearTimeout(this.hintTimer);
+    this.hintTimer = window.setTimeout(() => h.classList.remove('on'), ms);
+  }
+
+  hideHint(): void {
+    $('hint').classList.remove('on');
+  }
+
+  flash(css: string, strength = 0.38): void {
+    const f = $('flash');
+    f.style.background = css;
+    f.style.setProperty('--flash', String(strength));
+    f.classList.add('on');
+    clearTimeout(this.flashTimer);
+    this.flashTimer = window.setTimeout(() => f.classList.remove('on'), 60);
+  }
+
+  countdown(text: string): void {
+    const c = $('countdown');
+    c.textContent = text;
+    c.classList.remove('pop');
+    if (text) {
+      void c.offsetWidth;
+      c.classList.add('pop');
+    }
+  }
+
+  showGameOver(s: RunState, isBest: boolean): void {
+    $('overScore').textContent = s.score.toLocaleString();
+    $('newBest').classList.toggle('hidden', !isBest);
+    $('overStats').innerHTML = [
+      [s.rowsPassed, 'rows'],
+      [s.bestCombo, 'best combo'],
+      [Math.floor(s.rowsPassed / CONFIG.rowsPerLevel) + 1, 'level'],
+    ]
+      .map(([v, l]) => `<div class="stat"><b>${v}</b><small>${l}</small></div>`)
+      .join('');
+    this.show('over');
+  }
+
+  colorCss(id: ColorId): string {
+    return COLORS[id].css;
+  }
+}
