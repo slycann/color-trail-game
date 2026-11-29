@@ -1054,6 +1054,143 @@ body.no-board .board-only {
   margin-top: 14px;
 }
 
+/* ---------- Easy / Hard ---------- */
+
+.boost {
+  align-self: flex-start;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(255, 122, 0, 0.32);
+  border: 1px solid rgba(255, 176, 46, 0.55);
+  font-size: 14px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  text-shadow: none;
+  transition: background 0.3s;
+}
+
+.boost.hot {
+  background: linear-gradient(90deg, rgba(255, 45, 85, 0.6), rgba(255, 140, 0, 0.6));
+  border-color: #ffb02e;
+}
+
+.diffs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.diff {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 18px 12px 14px;
+  border-radius: 20px;
+  border: 2px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.06);
+  transition: transform 0.12s, border-color 0.12s, background 0.12s;
+}
+
+.diff:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.diff.selected {
+  border-color: var(--accent);
+  background: rgba(143, 243, 255, 0.16);
+  transform: translateY(-2px);
+  box-shadow: 0 0 0 4px rgba(143, 243, 255, 0.15);
+}
+
+.diff.hard.selected {
+  border-color: #ffb02e;
+  background: rgba(255, 122, 0, 0.2);
+  box-shadow: 0 0 0 4px rgba(255, 176, 46, 0.18);
+}
+
+.diff-icon {
+  font-size: 40px;
+  line-height: 1.1;
+}
+
+.diff b {
+  font-size: 22px;
+  font-weight: 900;
+}
+
+.diff small {
+  font-size: 13px;
+  line-height: 1.35;
+  color: var(--ink-dim);
+  font-weight: 650;
+}
+
+.diff-best {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: #ffe58a;
+}
+
+.diff-best:empty {
+  display: none;
+}
+
+.diff-help {
+  margin-top: 12px;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--ink-dim);
+}
+
+.diff-tag {
+  display: inline-block;
+  margin: -4px 0 6px;
+  padding: 2px 12px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.diff-tag.hard {
+  background: rgba(255, 122, 0, 0.3);
+}
+
+.diff-tag:empty {
+  display: none;
+}
+
+.tabs {
+  display: inline-flex;
+  gap: 4px;
+  margin: -4px 0 10px;
+  padding: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.tab {
+  border: 0;
+  background: none;
+  padding: 6px 18px;
+  border-radius: 999px;
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--ink-dim);
+}
+
+.tab.on {
+  background: rgba(143, 243, 255, 0.2);
+  color: #fff;
+  box-shadow: inset 0 0 0 1.5px var(--accent);
+}
+
+.tab.on[data-diff='hard'] {
+  background: rgba(255, 122, 0, 0.28);
+  box-shadow: inset 0 0 0 1.5px #ffb02e;
+}
+
 @media (max-width: 560px) {
   .panel {
     padding: 16px 14px;
@@ -1135,6 +1272,26 @@ body.no-board .board-only {
   }
   .hud-center {
     top: calc(64px + var(--safe-top));
+  }
+  .diffs {
+    gap: 8px;
+  }
+  .diff {
+    padding: 14px 8px 12px;
+  }
+  .diff-icon {
+    font-size: 32px;
+  }
+  .diff small {
+    font-size: 12px;
+  }
+  .boost {
+    font-size: 12.5px;
+    padding: 2px 8px;
+  }
+  /* Hard runs: room for the speed chip under the score, so the color chip moves down. */
+  body.hard-run .hud-center {
+    top: calc(104px + var(--safe-top));
   }
 }
 

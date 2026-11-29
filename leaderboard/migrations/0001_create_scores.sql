@@ -1,6 +1,5 @@
--- Color Trail global leaderboard. Run once per database:
---   npm run db:init:local    (for `wrangler dev`)
---   npm run db:init:remote   (the live database)
+-- Color Trail global leaderboard: the scores table.
+-- Applied with `npm run db:migrate:local` (for `wrangler dev`) or `npm run db:migrate:remote` (the live database).
 CREATE TABLE IF NOT EXISTS scores (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   initials TEXT NOT NULL CHECK (length(initials) = 3),

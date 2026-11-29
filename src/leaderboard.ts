@@ -1,5 +1,6 @@
 // Talks to the global leaderboard server (leaderboard/ in this repo, a Cloudflare Worker).
 
+import type { Difficulty } from './config';
 import { BOARD_SIZE, type Submission } from '../leaderboard/src/validate';
 
 export { BOARD_SIZE, checkInitials } from '../leaderboard/src/validate';
@@ -39,46 +40,55 @@ async function call<T>(path: string, init?: RequestInit, ms = 7000): Promise<T> 
   }
 }
 
+/** The top scores for each difficulty (Easy and Hard have separate boards). */
 class Leaderboard {
-  /** The latest top scores, or null if they couldn't be loaded. */
-  top: Entry[] | null = null;
-  private pending: Promise<Entry[] | null> | null = null;
-  onChange: (top: Entry[] | null) => void = () => {};
+  /** The latest top scores per board, or null if they couldn't be loaded. */
+  tops: Record<Difficulty, Entry[] | null> = { easy: null, hard: null };
+  private pending: Partial<Record<Difficulty, Promise<Entry[] | null>>> = {};
+  onChange: () => void = () => {};
 
   get enabled(): boolean {
     return BASE !== '';
   }
 
-  refresh(): Promise<Entry[] | null> {
-    if (!this.enabled) return Promise.resolve(null);
-    this.pending ??= call<{ top: Entry[] }>(`/scores?limit=${BOARD_SIZE}`)
-      .then((d) => d.top)
-      .catch(() => this.top) // keep the last good list when offline
-      .then((top) => {
-        this.top = top;
-        this.pending = null;
-        this.onChange(top);
-        return top;
-      });
-    return this.pending;
+  top(d: Difficulty): Entry[] | null {
+    return this.tops[d];
   }
 
-  /** True if this score would make the top list (as last loaded). */
-  qualifies(score: number): boolean {
-    const t = this.top;
+  refresh(d: Difficulty): Promise<Entry[] | null> {
+    if (!this.enabled) return Promise.resolve(null);
+    this.pending[d] ??= call<{ top: Entry[] }>(`/scores?difficulty=${d}&limit=${BOARD_SIZE}`)
+      .then((r) => r.top)
+      .catch(() => this.tops[d]) // keep the last good list when offline
+      .then((top) => {
+        this.tops[d] = top;
+        delete this.pending[d];
+        this.onChange();
+        return top;
+      });
+    return this.pending[d];
+  }
+
+  refreshAll(): Promise<unknown> {
+    return Promise.all([this.refresh('easy'), this.refresh('hard')]);
+  }
+
+  /** True if this score would make that board's top list (as last loaded). */
+  qualifies(d: Difficulty, score: number): boolean {
+    const t = this.tops[d];
     if (!t || score <= 0) return false;
     return t.length < BOARD_SIZE || score > t[t.length - 1].score;
   }
 
-  /** Where this score would land in the last loaded list (1 = top). */
-  rankFor(score: number): number {
-    return (this.top ?? []).filter((e) => e.score >= score).length + 1;
+  /** Where this score would land in that board's last loaded list (1 = top). */
+  rankFor(d: Difficulty, score: number): number {
+    return (this.tops[d] ?? []).filter((e) => e.score >= score).length + 1;
   }
 
   async submit(s: Submission): Promise<SubmitResult> {
     const res = await call<SubmitResult>('/scores', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(s) });
-    this.top = res.top;
-    this.onChange(res.top);
+    this.tops[s.difficulty] = res.top;
+    this.onChange();
     return res;
   }
 }

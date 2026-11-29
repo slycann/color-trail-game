@@ -3,6 +3,16 @@
 
 export const BOARD_SIZE = 10;
 
+/** Each difficulty has its own board. */
+export type Difficulty = 'easy' | 'hard';
+export const DIFFICULTIES: readonly Difficulty[] = ['easy', 'hard'];
+
+/** Reads a difficulty from a request; anything missing means Easy (older versions of the game only had Easy). */
+export function parseDifficulty(raw: unknown): Difficulty | null {
+  if (raw === undefined || raw === null || raw === '') return 'easy';
+  return raw === 'easy' || raw === 'hard' ? raw : null;
+}
+
 /** Three-letter words we don't show on a public board. */
 const BLOCKED = new Set([
   'ASS', 'AZZ', 'ANL', 'BJS', 'CNT', 'COC', 'COK', 'CUM', 'DIC', 'DIK', 'DIX', 'FAG', 'FAP', 'FCK', 'FKN', 'FKU', 'FUC',
@@ -24,6 +34,7 @@ export function checkInitials(raw: unknown): string | null {
 
 export interface Submission {
   initials: string;
+  difficulty: Difficulty;
   score: number;
   rows: number;
   bestCombo: number;
@@ -42,6 +53,8 @@ export function checkSubmission(body: unknown): { ok: true; value: Submission } 
   const b = body as Record<string, unknown>;
   const bad = checkInitials(b.initials);
   if (bad) return { ok: false, error: bad };
+  const difficulty = parseDifficulty(b.difficulty);
+  if (!difficulty) return { ok: false, error: 'Bad difficulty' };
   if (!isInt(b.score, 1, 10_000_000)) return { ok: false, error: 'Bad score' };
   if (!isInt(b.rows, 1, 100_000)) return { ok: false, error: 'Bad rows' };
   if (!isInt(b.bestCombo, 0, b.rows)) return { ok: false, error: 'Bad combo' };
@@ -49,7 +62,7 @@ export function checkSubmission(body: unknown): { ok: true; value: Submission } 
   // Most points a row can give: a Jackpot at x4 combo during Turbo is 800, a normal match at most 80.
   // Real runs average well under 100 per row, so this only catches made-up numbers.
   if (b.score > b.rows * 200 + 2000) return { ok: false, error: 'Score not possible' };
-  // Top speed (with Turbo) is under 4 rows a second.
-  if (b.rows > b.seconds * 4 + 20) return { ok: false, error: 'Too fast' };
-  return { ok: true, value: { initials: normalizeInitials(b.initials), score: b.score, rows: b.rows, bestCombo: b.bestCombo, seconds: b.seconds } };
+  // Top speed with Turbo: under 4 rows a second in Easy, under 5 in Hard.
+  if (b.rows > b.seconds * (difficulty === 'hard' ? 5 : 4) + 20) return { ok: false, error: 'Too fast' };
+  return { ok: true, value: { initials: normalizeInitials(b.initials), difficulty, score: b.score, rows: b.rows, bestCombo: b.bestCombo, seconds: b.seconds } };
 }

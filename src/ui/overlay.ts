@@ -1,12 +1,21 @@
 // The HTML layer over the 3D scene: menus, HUD, banners and flashes.
 
-import { COLORS, CONFIG, type ColorId } from '../config';
+import { COLORS, CONFIG, DIFFICULTIES, type ColorId, type Difficulty } from '../config';
 import type { ControlMode } from '../input/types';
 import type { RunState } from '../game/rules';
-import { multiplier } from '../game/rules';
+import { hardBoost, multiplier, speedForRows } from '../game/rules';
 import { BOARD_SIZE, checkInitials, type Entry } from '../leaderboard';
 
-export type ScreenId = 'menu' | 'how' | 'install' | 'pause' | 'over' | 'board' | null;
+export type ScreenId = 'menu' | 'difficulty' | 'how' | 'install' | 'pause' | 'over' | 'board' | null;
+
+export const DIFF_LABEL: Record<Difficulty, string> = { easy: '🙂 Easy', hard: '🔥 Hard' };
+
+const DIFF_HELP: Record<ControlMode, string> = {
+  keyboard: '← → to choose, Enter to start',
+  mouse: 'Click one to start',
+  touch: 'Tap one to start',
+  gamepad: 'D-pad to choose, A to start',
+};
 
 const ENTRY_HELP: Record<ControlMode, string> = {
   keyboard: 'Type your initials, then press Enter',
@@ -39,10 +48,15 @@ export interface OverlayActions {
   jump(): void;
   screenChanged(id: ScreenId): void;
   submitInitials(initials: string): void;
-  openBoard(): void;
+  /** Opens the leaderboard (on a given difficulty's board, or the one that fits best). */
+  openBoard(difficulty?: Difficulty): void;
+  /** Picked Easy or Hard in the popup after Play. */
+  chooseDifficulty(difficulty: Difficulty): void;
 }
 
 export interface BoardView {
+  /** Which board is showing. */
+  difficulty: Difficulty;
   /** Opened from the game-over screen (shows "Play again"). */
   afterRun: boolean;
   /** Your entry to highlight, if you just saved one. */
@@ -65,7 +79,10 @@ export class Overlay {
     pause: $('pause'),
     over: $('over'),
     board: $('board'),
+    difficulty: $('difficulty'),
   };
+  /** The highlighted card in the Easy / Hard popup. */
+  difficulty: Difficulty = 'easy';
   /** The initials picker on the game-over screen. */
   private entry = { active: false, busy: false, letters: ['A', 'A', 'A'], cursor: 0 };
   private hud = $('hud');
@@ -100,7 +117,7 @@ export class Overlay {
       btn.addEventListener('click', () => act.selectMode(btn.dataset.mode as ControlMode));
     }
     $('playBtn').addEventListener('click', () => act.play());
-    $('againBtn').addEventListener('click', () => act.play());
+    $('againBtn').addEventListener('click', () => act.restart());
     $('menuBtn').addEventListener('click', () => act.quit());
     $('resumeBtn').addEventListener('click', () => act.resume());
     $('restartBtn').addEventListener('click', () => act.restart());
@@ -121,7 +138,18 @@ export class Overlay {
     $('menuBoardBtn').addEventListener('click', () => act.openBoard());
     $('menuRecord').addEventListener('click', () => act.openBoard());
     $('overBoardBtn').addEventListener('click', () => act.openBoard());
-    $('boardPlay').addEventListener('click', () => act.play());
+    $('boardPlay').addEventListener('click', () => act.restart());
+    for (const tab of document.querySelectorAll<HTMLButtonElement>('#boardTabs .tab')) {
+      tab.addEventListener('click', () => act.openBoard(tab.dataset.diff as Difficulty));
+    }
+
+    // Easy / Hard popup
+    for (const card of document.querySelectorAll<HTMLButtonElement>('.diff')) {
+      const d = card.dataset.diff as Difficulty;
+      card.addEventListener('click', () => act.chooseDifficulty(d));
+      card.addEventListener('focus', () => this.selectDifficulty(d));
+    }
+    $('diffBack').addEventListener('click', () => this.show('menu'));
     $('boardBack').addEventListener('click', () => (this.boardAfterRun ? act.quit() : this.show('menu')));
     $('entrySave').addEventListener('click', () => this.entrySubmit());
     $('entrySkip').addEventListener('click', () => this.entrySkip());
@@ -156,6 +184,25 @@ export class Overlay {
   }
 
   private boardAfterRun = false;
+
+  /** Shows the Easy / Hard popup with `selected` highlighted. */
+  showDifficulty(selected: Difficulty, best: Record<Difficulty, number>): void {
+    $('diffHelp').textContent = DIFF_HELP[this.mode];
+    $('diffBestEasy').textContent = best.easy > 0 ? `Your best: ${best.easy.toLocaleString()}` : '';
+    $('diffBestHard').textContent = best.hard > 0 ? `Your best: ${best.hard.toLocaleString()}` : '';
+    this.selectDifficulty(selected);
+    this.show('difficulty');
+  }
+
+  selectDifficulty(d: Difficulty): void {
+    this.difficulty = d;
+    for (const card of document.querySelectorAll<HTMLElement>('.diff')) card.classList.toggle('selected', card.dataset.diff === d);
+  }
+
+  /** Arrow keys / D-pad in the popup: flip between the two. */
+  moveDifficulty(): void {
+    this.selectDifficulty(DIFFICULTIES[(DIFFICULTIES.indexOf(this.difficulty) + 1) % DIFFICULTIES.length]);
+  }
 
   get entryActive(): boolean {
     return this.entry.active && this.screen === 'over';
@@ -261,16 +308,26 @@ export class Overlay {
     $('entryMsg').textContent = '';
   }
 
-  /** The best score on the global board, shown on the start screen. */
-  setRecord(best: Entry | null, enabled: boolean): void {
+  /** The best score on each global board, shown on the start screen. */
+  setRecord(easy: Entry | null, hard: Entry | null, enabled: boolean): void {
     document.body.classList.toggle('no-board', !enabled);
     const r = $('menuRecord');
-    r.classList.toggle('hidden', !best);
-    if (best) r.textContent = `🏆 World record: ${best.initials} · ${best.score.toLocaleString()}`;
+    const parts = [easy && `Easy ${easy.initials} ${easy.score.toLocaleString()}`, hard && `Hard ${hard.initials} ${hard.score.toLocaleString()}`].filter(Boolean);
+    r.classList.toggle('hidden', parts.length === 0);
+    r.textContent = parts.length === 2 ? `🏆 Records · ${parts.join(' · ')}` : `🏆 Record · ${parts[0] ?? ''}`;
   }
+
+  /** The board the leaderboard screen is showing. */
+  boardDifficulty: Difficulty = 'easy';
 
   showBoard(top: Entry[] | null, view: BoardView): void {
     this.boardAfterRun = view.afterRun;
+    this.boardDifficulty = view.difficulty;
+    for (const tab of document.querySelectorAll<HTMLElement>('#boardTabs .tab')) {
+      const on = tab.dataset.diff === view.difficulty;
+      tab.classList.toggle('on', on);
+      tab.setAttribute('aria-selected', String(on));
+    }
     const list = $('boardList');
     list.innerHTML = '';
     for (const [i, e] of (top ?? []).entries()) {
@@ -282,7 +339,13 @@ export class Overlay {
     }
     const msg = $('boardMsg');
     msg.textContent =
-      view.loading && !top?.length ? 'Loading…' : top === null ? "Couldn't load the leaderboard. Check your connection." : top.length === 0 ? 'No scores yet. Be the first!' : '';
+      view.loading && !top?.length
+        ? 'Loading…'
+        : top === null
+          ? "Couldn't load the leaderboard. Check your connection."
+          : top.length === 0
+            ? `No ${view.difficulty === 'hard' ? 'Hard' : 'Easy'} scores yet. Be the first!`
+            : '';
     const you = $('boardYou');
     let line = '';
     if (view.highlightId !== undefined && view.rank) line = view.rank <= BOARD_SIZE ? `You're #${view.rank} in the world!` : `You're #${view.rank}. So close!`;
@@ -326,8 +389,10 @@ export class Overlay {
     $('padStatus').textContent = text;
   }
 
-  setBest(best: number, rows: number): void {
-    $('menuBest').textContent = best > 0 ? `Best: ${best.toLocaleString()} · ${rows} rows` : '';
+  /** Your best scores on this device, shown on the start screen. */
+  setBest(easy: number, hard: number): void {
+    const parts = [easy > 0 && `Easy ${easy.toLocaleString()}`, hard > 0 && `Hard ${hard.toLocaleString()}`].filter(Boolean);
+    $('menuBest').textContent = parts.length ? `Your best: ${parts.join(' · ')}` : '';
   }
 
   setMuted(m: boolean): void {
@@ -379,6 +444,18 @@ export class Overlay {
     next.classList.toggle('hidden', !showNext);
     you.classList.toggle('upcoming', showNext);
     this.lastNext = nextColor;
+
+    // Hard mode: how much faster than normal you're going.
+    const boost = $('boost');
+    const hard = s.difficulty === 'hard';
+    boost.classList.toggle('hidden', !hard);
+    document.body.classList.toggle('hard-run', hard);
+    if (hard) {
+      const pct = Math.round((hardBoost(s) / speedForRows(s.rowsPassed)) * 100);
+      const text = pct > 0 ? `🔥 Hard · +${pct}% speed` : '🔥 Hard';
+      if (boost.textContent !== text) boost.textContent = text;
+      boost.classList.toggle('hot', pct >= 50);
+    }
 
     const powers: string[] = [];
     if (s.shield) powers.push('🛡️ Shield');
@@ -492,8 +569,11 @@ export class Overlay {
     $('overActions').classList.toggle('hidden', rank !== null);
     if (rank !== null) {
       $('entryRank').textContent = `#${rank}`;
+      $('entryBoard').textContent = s.difficulty === 'hard' ? 'Hard' : 'Easy';
       this.renderEntry();
     }
+    $('overDiff').textContent = DIFF_LABEL[s.difficulty];
+    $('overDiff').className = `diff-tag ${s.difficulty}`;
     $('overNote').textContent = boardUp ? '' : 'Leaderboard offline: scores are saved on this device only.';
     $('overScore').textContent = s.score.toLocaleString();
     $('newBest').classList.toggle('hidden', !isBest);

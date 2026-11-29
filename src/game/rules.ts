@@ -1,8 +1,11 @@
 // Scoring, lives, combo and power-up timers. Pure logic, no graphics.
 
-import { CONFIG, type ColorId, type PowerKind } from '../config';
+import { CONFIG, type ColorId, type Difficulty, type PowerKind } from '../config';
 
 export interface RunState {
+  difficulty: Difficulty;
+  /** Hard mode: balls hit since the last wrong one. Each adds speed. */
+  boostBalls: number;
   score: number;
   combo: number;
   bestCombo: number;
@@ -30,8 +33,10 @@ export interface RunState {
 
 export type RowResult = 'match' | 'jackpot' | 'rainbow' | 'shielded' | 'miss';
 
-export function newRun(color: ColorId): RunState {
+export function newRun(color: ColorId, difficulty: Difficulty = 'easy'): RunState {
   return {
+    difficulty,
+    boostBalls: 0,
     score: 0,
     combo: 0,
     bestCombo: 0,
@@ -79,6 +84,7 @@ export function resolveRow(s: RunState, ballColor: ColorId): { result: RowResult
     s.combo++;
     s.bestCombo = Math.max(s.bestCombo, s.combo);
     s.matches++;
+    if (s.difficulty === 'hard') s.boostBalls++;
     const hitJackpot = jackpot !== null && ballColor === jackpot;
     let points = CONFIG.pointsPerMatch * multiplier(s.combo);
     if (hitJackpot) points *= CONFIG.jackpot.pointsMultiplier;
@@ -86,6 +92,8 @@ export function resolveRow(s: RunState, ballColor: ColorId): { result: RowResult
     s.score += points;
     return { result: hitJackpot ? 'jackpot' : ballColor === target ? 'match' : 'rainbow', points };
   }
+  // Hard mode: any wrong ball drops you back to normal speed, even one the Shield blocks.
+  s.boostBalls = 0;
   if (s.shield) {
     s.shield = false;
     return { result: 'shielded', points: 0 };
@@ -170,8 +178,21 @@ export function speedForRows(rowsPassed: number): number {
   return start + (max - start) * (1 - Math.exp(-rowsPassed / rampRows));
 }
 
+/** Extra speed Hard mode adds for the balls you've hit in a row (0 in Easy). */
+export function hardBoost(s: RunState): number {
+  if (s.difficulty !== 'hard') return 0;
+  const { boostPerBall, maxBoost, maxMetersPerSec } = CONFIG.hard;
+  const base = speedForRows(s.rowsPassed);
+  return Math.max(0, Math.min(s.boostBalls * boostPerBall, maxBoost, maxMetersPerSec - base));
+}
+
+/** Speed before slow motion and turbo: the normal ramp, plus Hard mode's boost. */
+export function baseSpeed(s: RunState): number {
+  return speedForRows(s.rowsPassed) + hardBoost(s);
+}
+
 export function currentSpeed(s: RunState): number {
-  return speedForRows(s.rowsPassed) * (s.slowmoTime > 0 ? CONFIG.slowmo.factor : 1) * (s.turboTime > 0 ? CONFIG.turbo.factor : 1);
+  return baseSpeed(s) * (s.slowmoTime > 0 ? CONFIG.slowmo.factor : 1) * (s.turboTime > 0 ? CONFIG.turbo.factor : 1);
 }
 
 export function levelOf(s: RunState): number {

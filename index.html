@@ -22,6 +22,7 @@
       <div class="hud-left">
         <div class="score" id="score">0</div>
         <div class="combo" id="combo"><span class="mult" id="mult">x1</span><span id="comboCount"></span></div>
+        <div class="boost hidden" id="boost"></div>
       </div>
       <div class="hud-center">
         <div class="you" id="you">
@@ -123,6 +124,23 @@
       </div>
     </section>
 
+    <!-- After Play: pick Easy or Hard. -->
+    <section id="difficulty" class="screen hidden">
+      <div class="panel narrow">
+        <h2>Choose a mode</h2>
+        <div class="diffs" id="diffs">
+          <button class="diff" data-diff="easy">
+            <span class="diff-icon">🙂</span><b>Easy</b><small>The classic game. The road speeds up slowly as you go.</small><span class="diff-best" id="diffBestEasy"></span>
+          </button>
+          <button class="diff hard" data-diff="hard">
+            <span class="diff-icon">🔥</span><b>Hard</b><small>Faster after every ball you hit. A wrong ball drops you back to normal speed.</small><span class="diff-best" id="diffBestHard"></span>
+          </button>
+        </div>
+        <div class="diff-help" id="diffHelp"></div>
+        <button class="ghost" id="diffBack">Back</button>
+      </div>
+    </section>
+
     <section id="how" class="screen hidden">
       <div class="panel narrow">
         <h2>How to play</h2>
@@ -130,6 +148,7 @@
           <li><span class="how-icon">🎯</span><div><b>Match your color.</b> Rows of three balls roll toward you, and exactly one is your color. Steer into it. A wrong color costs a heart, and you have three.</div></li>
           <li><span class="how-icon arch"></span><div><b>Color pads.</b> Your color stays the same until you roll over a glowing color pad. One comes after every 15 balls, with a short empty stretch before and after it. The chip at the top shows what's coming, e.g. "Red → Green".</div></li>
           <li><span class="how-icon">🎁</span><div><b>Power-ups</b> sometimes stand in a row in place of a ball, so you choose: your color, or the power-up. Rolling over one is safe and keeps your combo, but that row scores no points. 🌈 Rainbow: any color counts for 5 rows. 🛡️ Shield: blocks your next wrong ball. ⏳ Slow-mo: 5 slower seconds. ❤️ Heart: a lost heart back (+50 points if you're full). 🦘 Jump: 3 hops over a row (↑ or Space, click, A, or the Jump button). 🎰 Jackpot: for the next ball only, your color becomes the one it shows; hit it for 10× points, miss and it costs a heart. ⚡ Turbo: 6 faster seconds, double points. 🧲 Magnet: for 6 rows the ball of your color rolls into your lane.</div></li>
+          <li><span class="how-icon">⚡</span><div><b>Easy or Hard.</b> After you press Play, pick a mode. Easy is the classic game. In Hard, the road gets a little faster after every ball you hit, and a wrong ball drops you back to normal speed. Each mode has its own leaderboard.</div></li>
           <li><span class="how-icon">🔥</span><div><b>Combos.</b> 10 in a row scores x2, 25 scores x3, 50 scores x4. The road speeds up as you go.</div></li>
         </ul>
         <button class="play small" data-back>Got it</button>
@@ -170,12 +189,13 @@
     <section id="over" class="screen hidden">
       <div class="panel narrow">
         <h2 id="overTitle">Run over</h2>
+        <div class="diff-tag" id="overDiff"></div>
         <div class="big-score" id="overScore">0</div>
         <div class="new-best hidden" id="newBest">New best!</div>
         <div class="stats" id="overStats"></div>
         <!-- Made the global top 10: enter initials, arcade style. -->
         <div class="entry hidden" id="entry">
-          <div class="entry-title">🏆 You made the leaderboard at <b id="entryRank">#1</b>!</div>
+          <div class="entry-title">🏆 You made the <span id="entryBoard">Easy</span> leaderboard at <b id="entryRank">#1</b>!</div>
           <div class="entry-sub" id="entryHelp">Type your initials, then press Enter</div>
           <div class="slots" id="slots">
             <div class="slot" data-i="0"><button class="nudge" data-d="1" aria-label="Next letter">▲</button><span class="letter">A</span><button class="nudge" data-d="-1" aria-label="Previous letter">▼</button></div>
@@ -201,6 +221,10 @@
     <section id="board" class="screen hidden">
       <div class="panel narrow">
         <h2>🏆 Leaderboard</h2>
+        <div class="tabs" id="boardTabs" role="tablist">
+          <button class="tab" data-diff="easy" role="tab">🙂 Easy</button>
+          <button class="tab" data-diff="hard" role="tab">🔥 Hard</button>
+        </div>
         <div class="board-you hidden" id="boardYou"></div>
         <ol class="board-list" id="boardList"></ol>
         <div class="board-msg" id="boardMsg"></div>

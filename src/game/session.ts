@@ -1,7 +1,7 @@
 // The game: runs the main loop, spawns rows along the road, and ties rules, 3D and input together.
 
 import * as THREE from 'three';
-import { COLORS, CONFIG, laneOffset, type ColorId, type PowerKind } from '../config';
+import { COLORS, CONFIG, laneOffset, type ColorId, type Difficulty, type PowerKind } from '../config';
 import { sfx } from '../audio/sfx';
 import { rumble } from '../input/gamepad';
 import { InputHub } from '../input/index';
@@ -13,7 +13,7 @@ import { BallPool, PICKUP_COLORS, PlayerBall, Particles, animateColorPads, anima
 import { World } from '../world/scene';
 import { RoadMeshes, TrackPath, newFrame, orientToFrame } from '../world/track';
 import { NO_BALL, RowPlanner, colorCountForRow, type RowPlan } from './rows';
-import { currentSpeed, levelOf, newRun, passColorPad, resolveRow, skipRow, takePickupRow, tickRun, useJump, type RunState } from './rules';
+import { currentSpeed, hardBoost, levelOf, newRun, passColorPad, resolveRow, skipRow, takePickupRow, tickRun, useJump, type RunState } from './rules';
 
 type Phase = 'menu' | 'countdown' | 'playing' | 'paused' | 'dying' | 'over';
 
@@ -100,6 +100,10 @@ export class Game {
   private level = 1;
   private colorCount = 3;
   private mode: ControlMode;
+  /** Easy or Hard: picked in the popup after Play, kept for "Play again". */
+  private difficulty: Difficulty = save.difficulty;
+  /** The score you just saved, to highlight on the board. */
+  private saved: { difficulty: Difficulty; id: number; rank: number } | null = null;
   private menuIndex = 0;
   private f = newFrame();
   private v = new THREE.Vector3();
@@ -110,7 +114,7 @@ export class Game {
     this.world.scene.add(this.road.group, this.player.group, this.pool.group, this.particles.mesh, this.things);
 
     this.ui = new Overlay({
-      play: () => this.startRun(),
+      play: () => this.askDifficulty(),
       selectMode: (m) => this.setMode(m, true),
       resume: () => this.resume(),
       restart: () => this.startRun(),
@@ -119,7 +123,8 @@ export class Game {
       pause: () => this.pause(),
       jump: () => this.tryJump(),
       submitInitials: (initials) => void this.submitInitials(initials),
-      openBoard: () => this.openBoard(),
+      openBoard: (d) => this.openBoard(d),
+      chooseDifficulty: (d) => this.startRun(d),
       screenChanged: (id) => this.onScreen(id),
     });
     this.input = new InputHub((i) => this.onIntent(i), canvas);
@@ -127,13 +132,13 @@ export class Game {
 
     sfx.setMuted(save.muted);
     this.ui.setMuted(save.muted);
-    this.ui.setBest(save.best, save.bestRows);
+    this.ui.setBest(save.best, save.bestHard);
     this.mode = save.mode ?? this.recommendedMode();
     this.setMode(this.mode, false);
     this.updatePadStatus();
-    board.onChange = (top) => this.ui.setRecord(top?.[0] ?? null, board.enabled);
-    this.ui.setRecord(null, board.enabled);
-    void board.refresh();
+    board.onChange = () => this.ui.setRecord(board.top('easy')?.[0] ?? null, board.top('hard')?.[0] ?? null, board.enabled);
+    board.onChange();
+    void board.refreshAll();
 
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) this.pause();
@@ -218,12 +223,25 @@ export class Game {
       else if (i.kind === 'back') this.ui.entrySkip();
       return;
     }
+    // Leaderboard: left/right switches between the Easy and Hard boards.
+    if (screen === 'board' && i.kind === 'step') {
+      this.openBoard(this.ui.boardDifficulty === 'easy' ? 'hard' : 'easy');
+      return;
+    }
     if (this.phase === 'over' && (screen === 'over' || screen === 'board')) {
       if (i.kind === 'confirm') this.startRun();
       else if (i.kind === 'back' || i.kind === 'pause') this.toMenu();
       return;
     }
     if (this.phase === 'menu') {
+      if (screen === 'difficulty') {
+        if (i.kind === 'step' || i.kind === 'jump' || i.kind === 'down') {
+          this.ui.moveDifficulty();
+          sfx.move();
+        } else if (i.kind === 'confirm') this.startRun(this.ui.difficulty);
+        else if (i.kind === 'back' || i.kind === 'pause') this.ui.show('menu');
+        return;
+      }
       if (screen === 'how' || screen === 'install' || screen === 'board') {
         if (i.kind === 'confirm' || i.kind === 'back' || i.kind === 'pause') this.ui.show('menu');
         return;
@@ -235,7 +253,7 @@ export class Game {
       } else if (i.kind === 'confirm') {
         // Space/Enter on a focused button already clicks it; avoid double-starting.
         const focused = document.activeElement;
-        if (!(focused instanceof HTMLButtonElement) || focused.id === 'playBtn') this.startRun();
+        if (!(focused instanceof HTMLButtonElement) || focused.id === 'playBtn') this.askDifficulty();
       }
     }
   }
@@ -304,9 +322,9 @@ export class Game {
     this.ui.showHud(false);
     this.ui.countdown('');
     this.ui.hideHint();
-    this.ui.setBest(save.best, save.bestRows);
+    this.ui.setBest(save.best, save.bestHard);
     this.ui.show('menu');
-    void board.refresh();
+    void board.refreshAll();
     this.updatePadStatus();
     this.resetPlayerLook();
   }
@@ -321,13 +339,27 @@ export class Game {
   // ------------------------------------------------------------------------------------------
   // Runs
 
-  private startRun(): void {
+  /** After Play: the popup that asks Easy or Hard (the last one you played is picked first). */
+  private askDifficulty(): void {
     sfx.unlock();
     (document.activeElement as HTMLElement | null)?.blur?.();
+    this.ui.showDifficulty(this.difficulty, { easy: save.best, hard: save.bestHard });
+  }
+
+  /** Starts a run. Without a difficulty, plays the same one again. */
+  private startRun(difficulty: Difficulty = this.difficulty): void {
+    sfx.unlock();
+    (document.activeElement as HTMLElement | null)?.blur?.();
+    if (difficulty !== save.difficulty) {
+      save.difficulty = difficulty;
+      save.write();
+    }
+    this.difficulty = difficulty;
+    this.saved = null;
     this.clearRows();
     const startColor = Math.floor(Math.random() * colorCountForRow(0));
     this.planner = new RowPlanner(Math.floor(Math.random() * 1e9), startColor);
-    this.run = newRun(startColor);
+    this.run = newRun(startColor, difficulty);
     this.path.difficultyFrom = this.playerD;
     this.nextRowD = this.playerD + CONFIG.firstRowAt;
     this.level = 1;
@@ -342,23 +374,34 @@ export class Game {
     this.ui.show(null);
     this.ui.showHud(true);
     this.input.resetSteering();
-    this.ui.hint(MODE_HINTS[this.mode], 4000);
+    this.ui.hint(difficulty === 'hard' ? `🔥 Hard: faster after every ball. ${MODE_HINTS[this.mode]}` : MODE_HINTS[this.mode], 4000);
     if (this.mode === 'touch') this.ui.introArrows();
     this.spawnRows();
     this.playSeconds = 0;
-    void board.refresh(); // so we know the cutoff for the top list when this run ends
+    void board.refresh(difficulty); // so we know the cutoff for the top list when this run ends
   }
 
   // ------------------------------------------------------------------------------------------
   // Global leaderboard
 
-  private openBoard(): void {
+  /** Shows a board: the one you just played after a run, else the last one you played. */
+  private openBoard(d: Difficulty = this.difficulty): void {
     const afterRun = this.phase === 'over';
-    const score = this.run.score;
-    const view = () => ({ afterRun, score: afterRun ? score : undefined, rank: afterRun && score > 0 ? board.rankFor(score) : undefined });
-    this.ui.showBoard(board.top, { ...view(), loading: true });
-    void board.refresh().then((top) => {
-      if (this.ui.screen === 'board') this.ui.showBoard(top, view());
+    const run = this.run;
+    const view = () => {
+      const saved = this.saved?.difficulty === d ? this.saved : null;
+      const mine = afterRun && run.difficulty === d && run.score > 0;
+      return {
+        difficulty: d,
+        afterRun,
+        highlightId: saved?.id,
+        score: mine ? run.score : undefined,
+        rank: saved ? saved.rank : mine ? board.rankFor(d, run.score) : undefined,
+      };
+    };
+    this.ui.showBoard(board.top(d), { ...view(), loading: true });
+    void board.refresh(d).then((top) => {
+      if (this.ui.screen === 'board' && this.ui.boardDifficulty === d) this.ui.showBoard(top, view());
     });
   }
 
@@ -367,6 +410,7 @@ export class Game {
     try {
       const res = await board.submit({
         initials,
+        difficulty: run.difficulty,
         score: run.score,
         rows: run.rowsPassed,
         bestCombo: run.bestCombo,
@@ -376,7 +420,8 @@ export class Game {
       save.write();
       if (this.run !== run || this.phase !== 'over') return;
       sfx.level();
-      this.ui.showBoard(res.top, { afterRun: true, highlightId: res.id, rank: res.rank });
+      this.saved = { difficulty: run.difficulty, id: res.id, rank: res.rank };
+      this.ui.showBoard(res.top, { difficulty: run.difficulty, afterRun: true, highlightId: res.id, rank: res.rank });
     } catch (err) {
       this.ui.entryError((err as Error).message);
     }
@@ -463,7 +508,9 @@ export class Game {
       tickRun(this.run, dt);
       this.playSeconds += dt;
       const target = currentSpeed(this.run);
-      this.speed += (target - this.speed) * (1 - Math.exp(-dt * 2.5));
+      // Hard mode settles back to normal speed quickly after a wrong ball.
+      const rate = this.run.difficulty === 'hard' && target < this.speed ? CONFIG.hard.slowDownRate : 2.5;
+      this.speed += (target - this.speed) * (1 - Math.exp(-dt * rate));
     } else if (this.phase === 'dying') {
       this.dyingT -= dt;
       this.speed *= Math.exp(-dt * 3);
@@ -482,7 +529,9 @@ export class Game {
       const turbo = this.phase === 'playing' && this.run.turboTime > 0;
       if (turbo) this.particles.burst(this.playerPos(0.35 + this.lift), PICKUP_COLORS.turbo, 2, { speed: 1.5, size: 0.11, gravity: -1.5, life: 0.35 });
       const slow = this.phase === 'playing' && this.run.slowmoTime > 0;
-      this.world.setFovKick(turbo ? 1 : slow ? -0.35 : 0, dt);
+      // Hard mode widens the view a little as you speed up.
+      const boost = this.phase === 'playing' ? (hardBoost(this.run) / CONFIG.hard.maxBoost) * 0.5 : 0;
+      this.world.setFovKick(turbo ? 1 : slow ? -0.35 : boost, dt);
     }
 
     // Slide between lanes and lean into the move.
@@ -660,6 +709,7 @@ export class Game {
 
   /** Rolled over a ball. Returns false if that ended the run. */
   private hitBall(ball: LiveBall): boolean {
+    const boostBefore = hardBoost(this.run);
     const { result, points } = resolveRow(this.run, ball.color);
     const at = ball.mesh.position;
     const hex = COLORS[ball.color].hex;
@@ -697,6 +747,7 @@ export class Game {
       this.world.addShake(0.5);
       this.ui.flash('#ff1f3d');
       this.particles.burst(at, hex, 34, { speed: 9, size: 0.17, gravity: 14, life: 1 });
+      if (boostBefore > 1 && !this.run.over) this.ui.banner('Back to normal speed', '#8ff3ff', 1000);
       if (this.run.over) {
         this.phase = 'dying';
         this.dyingT = 1.3;
@@ -711,16 +762,13 @@ export class Game {
   private endRun(): void {
     this.phase = 'over';
     this.ui.showHud(false);
-    const isBest = this.run.score > save.best;
-    if (isBest) {
-      save.best = this.run.score;
-      save.bestRows = this.run.rowsPassed;
-      save.write();
-    }
+    const d = this.run.difficulty;
+    const isBest = this.run.score > save.bestFor(d).score;
+    if (isBest) save.setBest(d, this.run.score, this.run.rowsPassed);
     this.clearRows();
     this.resetPlayerLook();
-    const rank = board.qualifies(this.run.score) ? board.rankFor(this.run.score) : null;
-    this.ui.showGameOver(this.run, isBest && this.run.score > 0, rank, save.initials, !board.enabled || board.top !== null);
+    const rank = board.qualifies(d, this.run.score) ? board.rankFor(d, this.run.score) : null;
+    this.ui.showGameOver(this.run, isBest && this.run.score > 0, rank, save.initials, !board.enabled || board.top(d) !== null);
   }
 
   private animateRows(dt: number): void {

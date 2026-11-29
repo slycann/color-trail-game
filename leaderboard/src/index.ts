@@ -1,9 +1,11 @@
 // Color Trail's global leaderboard: a tiny Cloudflare Worker in front of a D1 (SQLite) database.
 //
-//   GET  /scores?limit=10   top scores, best first
-//   POST /scores            { initials, score, rows, bestCombo, seconds } -> { id, rank, top }
+//   GET  /scores?difficulty=easy|hard&limit=10   top scores for that board, best first
+//   POST /scores   { initials, difficulty, score, rows, bestCombo, seconds } -> { id, rank, top }
+//
+// A missing difficulty means Easy, so copies of the game from before Hard mode keep working.
 
-import { BOARD_SIZE, checkSubmission } from './validate';
+import { BOARD_SIZE, checkSubmission, parseDifficulty, type Difficulty } from './validate';
 
 export interface Env {
   DB: D1Database;
@@ -46,7 +48,9 @@ export default {
     try {
       if (req.method === 'GET') {
         const limit = Math.max(1, Math.min(50, Number(url.searchParams.get('limit')) || BOARD_SIZE));
-        return json({ top: await top(env, limit) });
+        const difficulty = parseDifficulty(url.searchParams.get('difficulty'));
+        if (!difficulty) return json({ error: 'Bad difficulty' }, 400);
+        return json({ top: await top(env, difficulty, limit) });
       }
       if (req.method === 'POST') return json(...(await post(req, env)));
       return json({ error: 'Method not allowed' }, 405);
@@ -57,9 +61,11 @@ export default {
   },
 } satisfies ExportedHandler<Env>;
 
-async function top(env: Env, limit: number) {
-  const { results } = await env.DB.prepare('SELECT id, initials, score, rows_passed, created_at FROM scores ORDER BY score DESC, id ASC LIMIT ?')
-    .bind(limit)
+async function top(env: Env, difficulty: Difficulty, limit: number) {
+  const { results } = await env.DB.prepare(
+    'SELECT id, initials, score, rows_passed, created_at FROM scores WHERE difficulty = ? ORDER BY score DESC, id ASC LIMIT ?',
+  )
+    .bind(difficulty, limit)
     .all<Row>();
   return results.map((r) => ({ id: r.id, initials: r.initials, score: r.score, rows: r.rows_passed, date: r.created_at }));
 }
@@ -83,15 +89,15 @@ async function post(req: Request, env: Env): Promise<[unknown, number]> {
     .first<{ n: number }>();
   if ((recent?.n ?? 0) >= RATE_LIMIT) return [{ error: 'Too many scores. Try again in a few minutes.' }, 429];
 
-  const res = await env.DB.prepare('INSERT INTO scores (initials, score, rows_passed, best_combo, seconds, sender) VALUES (?, ?, ?, ?, ?, ?)')
-    .bind(s.initials, s.score, s.rows, s.bestCombo, s.seconds, sender)
+  const res = await env.DB.prepare('INSERT INTO scores (initials, difficulty, score, rows_passed, best_combo, seconds, sender) VALUES (?, ?, ?, ?, ?, ?, ?)')
+    .bind(s.initials, s.difficulty, s.score, s.rows, s.bestCombo, s.seconds, sender)
     .run();
   const id = res.meta.last_row_id;
-  // Rank: everyone with a higher score, plus equal scores posted earlier.
-  const ahead = await env.DB.prepare('SELECT COUNT(*) AS n FROM scores WHERE score > ? OR (score = ? AND id < ?)')
-    .bind(s.score, s.score, id)
+  // Rank on that difficulty's board: everyone with a higher score, plus equal scores posted earlier.
+  const ahead = await env.DB.prepare('SELECT COUNT(*) AS n FROM scores WHERE difficulty = ? AND (score > ? OR (score = ? AND id < ?))')
+    .bind(s.difficulty, s.score, s.score, id)
     .first<{ n: number }>();
-  return [{ id, rank: (ahead?.n ?? 0) + 1, top: await top(env, BOARD_SIZE) }, 201];
+  return [{ id, rank: (ahead?.n ?? 0) + 1, top: await top(env, s.difficulty, BOARD_SIZE) }, 201];
 }
 
 /** A one-way hash of the sender's IP and today's date: enough to rate-limit, not enough to identify anyone. */

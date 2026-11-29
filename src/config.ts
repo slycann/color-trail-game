@@ -22,6 +22,11 @@ export type PowerKind = 'rainbow' | 'shield' | 'slowmo' | 'heart' | 'jump' | 'ja
 
 export const POWER_KINDS: readonly PowerKind[] = ['rainbow', 'shield', 'slowmo', 'heart', 'jump', 'jackpot', 'turbo', 'magnet'];
 
+/** Easy is the classic game. Hard speeds up after every ball you hit and drops back to normal speed on a wrong ball. */
+export type Difficulty = 'easy' | 'hard';
+
+export const DIFFICULTIES: readonly Difficulty[] = ['easy', 'hard'];
+
 export const CONFIG = {
   lanes: 3,
   laneWidth: 2.1, // meters between lane centers
@@ -43,6 +48,17 @@ export const CONFIG = {
     /** Rows it takes to cover ~63% of the way from start to max speed (smooth ease). 136 rows x 10 m = 1360 m. */
     rampRows: 136,
     menuMetersPerSec: 7,
+  },
+
+  /**
+   * Hard mode: every ball you hit adds speed on top of the normal ramp. A wrong ball (even one a
+   * Shield blocks) drops you back to normal speed, the speed Easy would be going at that point.
+   */
+  hard: {
+    boostPerBall: 0.25, // m/s added per ball hit in a row
+    maxBoost: 18, // most extra speed, m/s
+    maxMetersPerSec: 34, // top speed before Turbo / Slow-mo
+    slowDownRate: 4, // how quickly it eases back to normal after a wrong ball (Easy eases at 2.5)
   },
 
   lives: 3,

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CONFIG } from '../../src/config';
-import { applyPickup, currentSpeed, multiplier, newRun, passColorPad, resolveRow, skipRow, speedForRows, takePickupRow, targetColor, tickRun, useJump } from '../../src/game/rules';
+import { applyPickup, baseSpeed, currentSpeed, hardBoost, multiplier, newRun, passColorPad, resolveRow, skipRow, speedForRows, takePickupRow, targetColor, tickRun, useJump } from '../../src/game/rules';
 
 describe('rules', () => {
   it('matching scores points and builds the combo multiplier', () => {
@@ -150,5 +150,60 @@ describe('rules', () => {
     skipRow(s);
     takePickupRow(s, 'shield');
     expect(s.magnetRows).toBe(CONFIG.magnetRows - 4);
+  });
+
+  it('Easy mode speed only follows the normal ramp', () => {
+    const s = newRun(0);
+    for (let i = 0; i < 40; i++) resolveRow(s, 0);
+    expect(hardBoost(s)).toBe(0);
+    expect(currentSpeed(s)).toBeCloseTo(speedForRows(40));
+  });
+
+  it('Hard mode speeds up after every ball you hit', () => {
+    const s = newRun(0, 'hard');
+    expect(currentSpeed(s)).toBeCloseTo(CONFIG.speed.startMetersPerSec);
+    let last = currentSpeed(s);
+    for (let i = 1; i <= 10; i++) {
+      resolveRow(s, 0);
+      expect(currentSpeed(s)).toBeGreaterThan(last);
+      last = currentSpeed(s);
+    }
+    expect(hardBoost(s)).toBeCloseTo(10 * CONFIG.hard.boostPerBall);
+    expect(currentSpeed(s)).toBeCloseTo(speedForRows(10) + 10 * CONFIG.hard.boostPerBall);
+  });
+
+  it('Hard mode drops back to normal speed on a wrong ball, even a shielded one', () => {
+    const s = newRun(0, 'hard');
+    for (let i = 0; i < 20; i++) resolveRow(s, 0);
+    expect(hardBoost(s)).toBeGreaterThan(0);
+    resolveRow(s, 1); // wrong ball
+    expect(hardBoost(s)).toBe(0);
+    expect(currentSpeed(s)).toBeCloseTo(speedForRows(21));
+
+    for (let i = 0; i < 8; i++) resolveRow(s, 0);
+    applyPickup(s, 'shield');
+    expect(resolveRow(s, 1).result).toBe('shielded');
+    expect(hardBoost(s)).toBe(0);
+  });
+
+  it('Hard mode: power-ups and jumps keep the speed but do not add to it', () => {
+    const s = newRun(0, 'hard');
+    for (let i = 0; i < 6; i++) resolveRow(s, 0);
+    const boost = hardBoost(s);
+    takePickupRow(s, 'jump');
+    skipRow(s);
+    expect(hardBoost(s)).toBeCloseTo(boost);
+    applyPickup(s, 'rainbow');
+    resolveRow(s, 2); // any color counts during Rainbow
+    expect(hardBoost(s)).toBeGreaterThan(boost);
+  });
+
+  it('Hard mode tops out', () => {
+    const s = newRun(0, 'hard');
+    for (let i = 0; i < 2000; i++) resolveRow(s, 0);
+    expect(hardBoost(s)).toBeLessThanOrEqual(CONFIG.hard.maxBoost);
+    expect(baseSpeed(s)).toBeCloseTo(CONFIG.hard.maxMetersPerSec);
+    applyPickup(s, 'turbo');
+    expect(currentSpeed(s)).toBeCloseTo(CONFIG.hard.maxMetersPerSec * CONFIG.turbo.factor);
   });
 });

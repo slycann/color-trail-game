@@ -6,7 +6,7 @@ Works in any modern browser: Mac, iPhone and iPad, with keyboard, mouse, touch o
 
 **Play it:** https://slycann.github.io/color-trail-game/ (works offline after the first visit).
 
-There's a **global leaderboard**: make the top 10 and you enter your 3-letter initials.
+Two modes: **Easy** (the classic game) and **Hard** (faster after every ball you hit). Each has a **global leaderboard**: make its top 10 and you enter your 3-letter initials.
 
 ## Run it
 
@@ -37,6 +37,9 @@ The keyboard and a connected controller always work, whatever mode you picked.
 
 ## Gameplay
 
+- **Easy or Hard:** after Play, a popup asks which mode (the last one you played is picked first; ← → or the D-pad to choose, Enter or A to start, or tap/click one). "Play again" and "Restart" replay the same mode.
+  - Easy is the classic game.
+  - Hard adds 0.25 m/s for every ball you hit, on top of the normal ramp, up to 34 m/s. A wrong ball, even one a Shield blocks, drops you back to normal speed (what Easy would be going at that point). The HUD shows how much faster than normal you are ("🔥 Hard · +42% speed"). Power-up rows and jumps keep your speed but don't add to it. Settings are in `CONFIG.hard`.
 - 3 lives. A wrong color costs one, and a match scores 10 × combo (x2 at 10 in a row, x3 at 25, x4 at 50).
 - Rows are 10 m apart. The ball starts at about 10 m/s (roughly one row a second) and speeds up gradually toward 28 m/s. A new level comes every 50 rows. A 4th color arrives at row 40 and a 5th at row 100.
 - Every row has exactly one ball of your color.
@@ -52,7 +55,7 @@ The keyboard and a connected controller always work, whatever mode you picked.
   - Turbo: 30% faster for 6 seconds, and matches score double
   - Magnet: for 6 rows, the ball of your color rolls into your lane (a power-up in your lane stays put, so you can still choose it)
 
-- **Leaderboard:** if your score makes the global top 10, the game-over screen asks for your initials. Type them on a keyboard (Enter saves, Esc skips), use ▲ ▼ with the mouse, tap a letter on a phone to bring up the keyboard, or on a controller use the D-pad (up/down change the letter, left/right move) and A to save. The game remembers your initials for next time. The board is on the start screen and after every game.
+- **Leaderboard:** Easy and Hard have separate boards. If your score makes that mode's top 10, the game-over screen asks for your initials. Type them on a keyboard (Enter saves, Esc skips), use ▲ ▼ with the mouse, tap a letter on a phone to bring up the keyboard, or on a controller use the D-pad (up/down change the letter, left/right move) and A to save. The game remembers your initials for next time. The board is on the start screen and after every game, with Easy / Hard tabs (← → or the D-pad switches).
 
 Every number lives in `src/config.ts` for tuning: speeds, spacing, odds, curves and camera.
 
@@ -87,22 +90,28 @@ It works offline after the first visit.
 
 The scores live in a small server on Cloudflare (free plan): a Worker in `leaderboard/src/index.ts` with a D1 (SQLite) database. The live address is in `src/leaderboard.ts` (`LIVE_URL`).
 
-- `GET /scores` returns the top 10. `POST /scores` saves `{initials, score, rows, bestCombo, seconds}` and returns its rank.
+- `GET /scores?difficulty=easy|hard` returns that board's top 10. `POST /scores` saves `{initials, difficulty, score, rows, bestCombo, seconds}` and returns its rank on that board. A missing difficulty means Easy, so older copies of the game keep working.
 - Only the live game's site (`ALLOWED_ORIGIN` in `leaderboard/wrangler.toml`) and local dev addresses may use it from a browser.
 - Each network can save 8 scores per 10 minutes. IP addresses are never stored, only a daily hash.
 - Initials must be three letters A to Z, and a short list of rude words is refused (`leaderboard/src/validate.ts`, shared with the game so it can warn while you type).
-- Scores the game couldn't produce (too many points per row, too many rows per second) are refused. The game runs on the player's device, so a determined cheater could still fake a score. If one shows up, delete it (below).
+- Scores the game couldn't produce (too many points per row, too many rows per second: 4 in Easy, 5 in Hard) are refused. The game runs on the player's device, so a determined cheater could still fake a score. If one shows up, delete it (below).
 
 **Run it locally** (no Cloudflare account needed):
 
 ```bash
-cd leaderboard && npm install && npm run db:init:local && npm run dev    # http://127.0.0.1:8787
+cd leaderboard && npm install && npm run db:migrate:local && npm run dev    # http://127.0.0.1:8787
 ```
 
 Then start the game against it from the project folder:
 
 ```bash
 VITE_LEADERBOARD_URL=http://127.0.0.1:8787 npm run dev
+```
+
+**Database changes** are SQL files in `leaderboard/migrations/`, applied in order. Wrangler remembers which ones each database already has:
+
+```bash
+cd leaderboard && npm run db:migrate:remote
 ```
 
 **Deploy changes to the server.** Wrangler signs in with an API token saved in `leaderboard/.env` (`CLOUDFLARE_API_TOKEN=...`). Git ignores that file; never commit it.
