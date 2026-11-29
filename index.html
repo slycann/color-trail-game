@@ -58,6 +58,7 @@
         <h1 class="title" id="title">Color Trail</h1>
         <p class="tagline">Roll onto the balls that match <em>your</em> color.</p>
         <div class="best" id="menuBest"></div>
+        <button class="record hidden" id="menuRecord"></button>
         <h2>Where are you playing?</h2>
         <div class="modes" id="modes">
           <button class="mode" data-mode="keyboard">
@@ -114,6 +115,7 @@
           <p class="pu-note">Power-ups sit in a row in place of a ball. Rolling over one is safe and keeps your combo, but that row scores no points.</p>
         </div>
         <div class="menu-foot">
+          <button class="link board-only" id="menuBoardBtn">🏆 Leaderboard</button>
           <button class="link" id="howBtn">How to play</button>
           <button class="link" id="installBtn">Add to Dock / Home Screen</button>
           <button class="link" id="muteBtn">Sound: on</button>
@@ -171,8 +173,39 @@
         <div class="big-score" id="overScore">0</div>
         <div class="new-best hidden" id="newBest">New best!</div>
         <div class="stats" id="overStats"></div>
-        <button class="play" id="againBtn">Play again</button>
-        <button class="ghost" id="menuBtn">Menu</button>
+        <!-- Made the global top 10: enter initials, arcade style. -->
+        <div class="entry hidden" id="entry">
+          <div class="entry-title">🏆 You made the leaderboard at <b id="entryRank">#1</b>!</div>
+          <div class="entry-sub" id="entryHelp">Type your initials, then press Enter</div>
+          <div class="slots" id="slots">
+            <div class="slot" data-i="0"><button class="nudge" data-d="1" aria-label="Next letter">▲</button><span class="letter">A</span><button class="nudge" data-d="-1" aria-label="Previous letter">▼</button></div>
+            <div class="slot" data-i="1"><button class="nudge" data-d="1" aria-label="Next letter">▲</button><span class="letter">A</span><button class="nudge" data-d="-1" aria-label="Previous letter">▼</button></div>
+            <div class="slot" data-i="2"><button class="nudge" data-d="1" aria-label="Next letter">▲</button><span class="letter">A</span><button class="nudge" data-d="-1" aria-label="Previous letter">▼</button></div>
+          </div>
+          <input id="entryInput" class="entry-input" type="text" inputmode="text" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false" enterkeyhint="done" aria-label="Initials" />
+          <div class="entry-msg" id="entryMsg"></div>
+          <button class="play" id="entrySave">Save my score</button>
+          <button class="link" id="entrySkip">Skip</button>
+        </div>
+        <div id="overActions">
+          <button class="play" id="againBtn">Play again</button>
+          <div class="row-btns">
+            <button class="ghost board-only" id="overBoardBtn">🏆 Leaderboard</button>
+            <button class="ghost" id="menuBtn">Menu</button>
+          </div>
+          <div class="board-note" id="overNote"></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="board" class="screen hidden">
+      <div class="panel narrow">
+        <h2>🏆 Leaderboard</h2>
+        <div class="board-you hidden" id="boardYou"></div>
+        <ol class="board-list" id="boardList"></ol>
+        <div class="board-msg" id="boardMsg"></div>
+        <button class="play small" id="boardPlay">Play again</button>
+        <button class="ghost" id="boardBack">Back</button>
       </div>
     </section>
 

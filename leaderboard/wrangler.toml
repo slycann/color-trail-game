@@ -1,0 +1,14 @@
+# Cloudflare Worker that stores Color Trail's global leaderboard in a D1 database.
+name = "color-trail-leaderboard"
+main = "src/index.ts"
+compatibility_date = "2026-11-01"
+
+[vars]
+# The live game's address. Local dev addresses (localhost, *.local, 192.168.x.x) are always allowed too.
+ALLOWED_ORIGIN = "https://slycann.github.io"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "color-trail-scores"
+# From `wrangler d1 create color-trail-scores`. Local dev (`npm run dev`) uses a local copy instead.
+database_id = "1409f59f-cbb0-44a5-b7b7-69f33af7ee4f"

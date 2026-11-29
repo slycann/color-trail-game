@@ -9,9 +9,11 @@ interface SaveData {
   bestRows: number;
   mode: ControlMode | null;
   muted: boolean;
+  /** Last initials entered for the leaderboard. */
+  initials: string;
 }
 
-const defaults: SaveData = { best: 0, bestRows: 0, mode: null, muted: false };
+const defaults: SaveData = { best: 0, bestRows: 0, mode: null, muted: false, initials: '' };
 
 function load(): SaveData {
   try {
@@ -25,8 +27,8 @@ export const save: SaveData & { write(): void } = {
   ...load(),
   write() {
     try {
-      const { best, bestRows, mode, muted } = this;
-      localStorage.setItem(KEY, JSON.stringify({ best, bestRows, mode, muted }));
+      const { best, bestRows, mode, muted, initials } = this;
+      localStorage.setItem(KEY, JSON.stringify({ best, bestRows, mode, muted, initials }));
     } catch {
       /* private mode etc. */
     }

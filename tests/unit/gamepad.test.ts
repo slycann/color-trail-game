@@ -37,5 +37,6 @@ describe('GamepadReader', () => {
     expect(r.update([pad([BTN.Y])])).toEqual([{ kind: 'jump' }]);
     expect(r.update([pad([BTN.Y])])).toEqual([]);
     expect(r.update([pad([BTN.UP])])).toEqual([{ kind: 'jump' }]);
+    expect(r.update([pad([BTN.DOWN])])).toEqual([{ kind: 'down' }]);
   });
 });

@@ -34,6 +34,7 @@ export class GamepadReader {
       if (pressed(BTN.RIGHT) || pressed(BTN.RB)) out.push({ kind: 'step', dir: 1 });
       if (pressed(BTN.A)) out.push({ kind: 'confirm' });
       if (pressed(BTN.Y) || pressed(BTN.UP)) out.push({ kind: 'jump' });
+      if (pressed(BTN.DOWN)) out.push({ kind: 'down' });
       if (pressed(BTN.MENU)) out.push({ kind: 'pause' });
       if (pressed(BTN.B)) out.push({ kind: 'back' });
 

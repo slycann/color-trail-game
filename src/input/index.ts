@@ -52,6 +52,8 @@ export class InputHub {
       if (!e.repeat) this.emit({ kind: 'step', dir: 1 });
     } else if (k === 'ArrowUp' || k === 'w' || k === 'W') {
       if (!e.repeat) this.emit({ kind: 'jump' });
+    } else if (k === 'ArrowDown' || k === 's' || k === 'S') {
+      if (!e.repeat) this.emit({ kind: 'down' });
     } else if (k === ' ' || k === 'Enter') {
       if (!e.repeat) this.emit({ kind: 'confirm' });
     } else if (k === 'Escape' || k === 'p' || k === 'P') {

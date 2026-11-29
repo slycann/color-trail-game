@@ -823,6 +823,237 @@ h2 {
   font-weight: 700;
 }
 
+/* ---------- Global leaderboard ---------- */
+
+body.no-board .board-only {
+  display: none;
+}
+
+.record {
+  display: inline-block;
+  margin-top: 6px;
+  padding: 4px 14px;
+  border: 1px solid rgba(255, 229, 138, 0.45);
+  border-radius: 999px;
+  background: rgba(255, 229, 138, 0.1);
+  font-size: 14px;
+  font-weight: 800;
+  color: #ffe58a;
+}
+
+.entry {
+  position: relative;
+  margin-top: 14px;
+  padding: 14px 12px 8px;
+  border-radius: 20px;
+  background: rgba(255, 229, 138, 0.08);
+  border: 1px solid rgba(255, 229, 138, 0.35);
+}
+
+.entry-title {
+  font-size: 18px;
+  font-weight: 900;
+}
+
+.entry-title b {
+  color: #ffe58a;
+}
+
+.entry-sub {
+  margin-top: 4px;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--ink-dim);
+}
+
+.slots {
+  display: flex;
+  justify-content: center;
+  gap: 12px;
+  margin: 10px 0 2px;
+}
+
+.slot {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+}
+
+.slot .letter {
+  display: grid;
+  place-items: center;
+  width: 62px;
+  height: 72px;
+  border-radius: 14px;
+  background: rgba(10, 8, 40, 0.45);
+  border: 2px solid rgba(255, 255, 255, 0.2);
+  font-size: 44px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  cursor: text;
+}
+
+.slot.on .letter {
+  border-color: #ffe58a;
+  box-shadow: 0 0 0 3px rgba(255, 229, 138, 0.25), 0 0 20px rgba(255, 229, 138, 0.3);
+  animation: slot-blink 1s steps(2) infinite;
+}
+
+@keyframes slot-blink {
+  50% {
+    border-color: rgba(255, 229, 138, 0.35);
+  }
+}
+
+.nudge {
+  width: 62px;
+  height: 30px;
+  border: 0;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--ink-dim);
+  font-size: 15px;
+}
+
+.nudge:active {
+  background: rgba(255, 229, 138, 0.35);
+  color: #fff;
+}
+
+/* Receives typing from the phone keyboard; kept on screen (iOS won't focus hidden inputs) but invisible. */
+.entry-input {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  font-size: 16px; /* stops iOS from zooming in */
+  pointer-events: none;
+}
+
+.entry-msg {
+  min-height: 18px;
+  margin-top: 4px;
+  font-size: 13.5px;
+  font-weight: 800;
+  color: #ff8fa8;
+}
+
+.entry .play {
+  margin-top: 6px;
+}
+
+.entry.busy .play {
+  opacity: 0.7;
+}
+
+.board-note {
+  margin-top: 10px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink-dim);
+}
+
+.board-note:empty {
+  display: none;
+}
+
+.board-you {
+  margin: -2px 0 10px;
+  font-size: 17px;
+  font-weight: 900;
+  color: #ffe58a;
+}
+
+.board-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 5px;
+}
+
+.board-row {
+  display: grid;
+  grid-template-columns: 34px 64px 1fr auto;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 14px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.06);
+  font-weight: 800;
+  text-align: left;
+}
+
+.board-row .rank {
+  color: var(--ink-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.board-row .who {
+  font-size: 19px;
+  letter-spacing: 0.08em;
+}
+
+.board-row .pts {
+  font-size: 18px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.board-row .rows {
+  min-width: 70px;
+  text-align: right;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--ink-dim);
+}
+
+.board-row.m1 .rank::before {
+  content: '🥇';
+}
+.board-row.m2 .rank::before {
+  content: '🥈';
+}
+.board-row.m3 .rank::before {
+  content: '🥉';
+}
+.board-row.medal .rank {
+  font-size: 0;
+}
+.board-row.medal .rank::before {
+  font-size: 20px;
+}
+
+.board-row.you {
+  background: rgba(255, 229, 138, 0.22);
+  box-shadow: inset 0 0 0 2px #ffe58a;
+  animation: you-glow 1.2s ease-in-out 3;
+}
+
+@keyframes you-glow {
+  50% {
+    background: rgba(255, 229, 138, 0.38);
+  }
+}
+
+.board-msg {
+  margin: 10px 0 2px;
+  font-weight: 700;
+  color: var(--ink-dim);
+}
+
+.board-msg:empty {
+  display: none;
+}
+
+#board .play {
+  margin-top: 14px;
+}
+
 @media (max-width: 560px) {
   .panel {
     padding: 16px 14px;
@@ -886,6 +1117,21 @@ h2 {
   }
   .modes.compact {
     grid-template-columns: repeat(4, 1fr);
+  }
+  .slot .letter {
+    width: 56px;
+    height: 64px;
+    font-size: 38px;
+  }
+  .nudge {
+    width: 56px;
+  }
+  .board-row {
+    grid-template-columns: 30px 56px 1fr auto;
+    padding: 6px 10px;
+  }
+  .board-row .rows {
+    min-width: 0;
   }
   .hud-center {
     top: calc(64px + var(--safe-top));

@@ -5,6 +5,7 @@ import { COLORS, CONFIG, laneOffset, type ColorId, type PowerKind } from '../con
 import { sfx } from '../audio/sfx';
 import { rumble } from '../input/gamepad';
 import { InputHub } from '../input/index';
+import { board } from '../leaderboard';
 import type { ControlMode, Intent } from '../input/types';
 import { save } from '../save';
 import { MODES, MODE_HINTS, Overlay, type ScreenId } from '../ui/overlay';
@@ -92,6 +93,8 @@ export class Game {
   /** The current jump, measured in meters along the road. */
   private jumpArc: { from: number; to: number; h: number } | null = null;
   private lift = 0;
+  /** Seconds of actual play this run (sent with a leaderboard score as a sanity check). */
+  private playSeconds = 0;
   private time = 0;
   private last = performance.now();
   private level = 1;
@@ -115,6 +118,8 @@ export class Game {
       toggleMute: () => this.toggleMute(),
       pause: () => this.pause(),
       jump: () => this.tryJump(),
+      submitInitials: (initials) => void this.submitInitials(initials),
+      openBoard: () => this.openBoard(),
       screenChanged: (id) => this.onScreen(id),
     });
     this.input = new InputHub((i) => this.onIntent(i), canvas);
@@ -126,6 +131,9 @@ export class Game {
     this.mode = save.mode ?? this.recommendedMode();
     this.setMode(this.mode, false);
     this.updatePadStatus();
+    board.onChange = (top) => this.ui.setRecord(top?.[0] ?? null, board.enabled);
+    this.ui.setRecord(null, board.enabled);
+    void board.refresh();
 
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) this.pause();
@@ -201,13 +209,22 @@ export class Game {
       else if (i.kind === 'step') this.setMode(MODES[(MODES.indexOf(this.mode) + i.dir + MODES.length) % MODES.length], true);
       return;
     }
-    if (this.phase === 'over' && screen === 'over') {
+    if (this.phase === 'over' && screen === 'over' && this.ui.entryActive) {
+      // Picking initials with a controller: D-pad left/right picks the letter, up/down changes it.
+      if (i.kind === 'step') this.ui.entryMove(i.dir);
+      else if (i.kind === 'jump') this.ui.entryChange(1);
+      else if (i.kind === 'down') this.ui.entryChange(-1);
+      else if (i.kind === 'confirm') this.ui.entrySubmit();
+      else if (i.kind === 'back') this.ui.entrySkip();
+      return;
+    }
+    if (this.phase === 'over' && (screen === 'over' || screen === 'board')) {
       if (i.kind === 'confirm') this.startRun();
       else if (i.kind === 'back' || i.kind === 'pause') this.toMenu();
       return;
     }
     if (this.phase === 'menu') {
-      if (screen === 'how' || screen === 'install') {
+      if (screen === 'how' || screen === 'install' || screen === 'board') {
         if (i.kind === 'confirm' || i.kind === 'back' || i.kind === 'pause') this.ui.show('menu');
         return;
       }
@@ -289,6 +306,7 @@ export class Game {
     this.ui.hideHint();
     this.ui.setBest(save.best, save.bestRows);
     this.ui.show('menu');
+    void board.refresh();
     this.updatePadStatus();
     this.resetPlayerLook();
   }
@@ -327,6 +345,41 @@ export class Game {
     this.ui.hint(MODE_HINTS[this.mode], 4000);
     if (this.mode === 'touch') this.ui.introArrows();
     this.spawnRows();
+    this.playSeconds = 0;
+    void board.refresh(); // so we know the cutoff for the top list when this run ends
+  }
+
+  // ------------------------------------------------------------------------------------------
+  // Global leaderboard
+
+  private openBoard(): void {
+    const afterRun = this.phase === 'over';
+    const score = this.run.score;
+    const view = () => ({ afterRun, score: afterRun ? score : undefined, rank: afterRun && score > 0 ? board.rankFor(score) : undefined });
+    this.ui.showBoard(board.top, { ...view(), loading: true });
+    void board.refresh().then((top) => {
+      if (this.ui.screen === 'board') this.ui.showBoard(top, view());
+    });
+  }
+
+  private async submitInitials(initials: string): Promise<void> {
+    const run = this.run;
+    try {
+      const res = await board.submit({
+        initials,
+        score: run.score,
+        rows: run.rowsPassed,
+        bestCombo: run.bestCombo,
+        seconds: Math.max(0.1, Math.round(this.playSeconds * 10) / 10),
+      });
+      save.initials = initials;
+      save.write();
+      if (this.run !== run || this.phase !== 'over') return;
+      sfx.level();
+      this.ui.showBoard(res.top, { afterRun: true, highlightId: res.id, rank: res.rank });
+    } catch (err) {
+      this.ui.entryError((err as Error).message);
+    }
   }
 
   private clearRows(): void {
@@ -408,6 +461,7 @@ export class Game {
       this.speed += (target - this.speed) * (1 - Math.exp(-dt * 1.5));
     } else if (this.phase === 'playing') {
       tickRun(this.run, dt);
+      this.playSeconds += dt;
       const target = currentSpeed(this.run);
       this.speed += (target - this.speed) * (1 - Math.exp(-dt * 2.5));
     } else if (this.phase === 'dying') {
@@ -665,7 +719,8 @@ export class Game {
     }
     this.clearRows();
     this.resetPlayerLook();
-    this.ui.showGameOver(this.run, isBest && this.run.score > 0);
+    const rank = board.qualifies(this.run.score) ? board.rankFor(this.run.score) : null;
+    this.ui.showGameOver(this.run, isBest && this.run.score > 0, rank, save.initials, !board.enabled || board.top !== null);
   }
 
   private animateRows(dt: number): void {

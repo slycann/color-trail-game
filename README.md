@@ -6,6 +6,8 @@ Works in any modern browser: Mac, iPhone and iPad, with keyboard, mouse, touch o
 
 **Play it:** https://slycann.github.io/color-trail-game/ (works offline after the first visit).
 
+There's a **global leaderboard**: make the top 10 and you enter your 3-letter initials.
+
 ## Run it
 
 ```bash
@@ -18,7 +20,7 @@ To try it on an iPhone or iPad on the same Wi-Fi, open the "Network" address Vit
 ## Check it
 
 ```bash
-npm test           # unit tests: row planner, scoring/lives/power-ups, controller mapping
+npm test           # unit tests: row planner, scoring/lives/power-ups, controller mapping, leaderboard checks
 npm run build      # typecheck + production build into dist/
 ```
 
@@ -50,6 +52,8 @@ The keyboard and a connected controller always work, whatever mode you picked.
   - Turbo: 30% faster for 6 seconds, and matches score double
   - Magnet: for 6 rows, the ball of your color rolls into your lane (a power-up in your lane stays put, so you can still choose it)
 
+- **Leaderboard:** if your score makes the global top 10, the game-over screen asks for your initials. Type them on a keyboard (Enter saves, Esc skips), use ▲ ▼ with the mouse, tap a letter on a phone to bring up the keyboard, or on a controller use the D-pad (up/down change the letter, left/right move) and A to save. The game remembers your initials for next time. The board is on the start screen and after every game.
+
 Every number lives in `src/config.ts` for tuning: speeds, spacing, odds, curves and camera.
 
 ## Where things live
@@ -62,7 +66,8 @@ Every number lives in `src/config.ts` for tuning: speeds, spacing, odds, curves 
   - renderer, sky, fog, scenery and chase camera (`scene.ts`)
   - balls, color pads, power-ups and particles (`actors.ts`)
 - `src/input/` has the four control schemes. The controller reader is pure and tested.
-- `src/ui/` covers the menus, HUD and banners.
+- `src/ui/` covers the menus, HUD, banners, initials entry and leaderboard screen.
+- `src/leaderboard.ts` talks to the leaderboard server. `leaderboard/` is that server (see below).
 - `src/audio/sfx.ts` makes the sound effects in the browser, with no audio files.
 - `public/` holds the web-app manifest, the offline service worker and icons (`npm run icons` re-renders the PNGs from `icon.svg`).
 
@@ -77,3 +82,41 @@ Once it's live:
 - **iPhone / iPad, Safari:** Share → Add to Home Screen.
 
 It works offline after the first visit.
+
+## Global leaderboard
+
+The scores live in a small server on Cloudflare (free plan): a Worker in `leaderboard/src/index.ts` with a D1 (SQLite) database. The live address is in `src/leaderboard.ts` (`LIVE_URL`).
+
+- `GET /scores` returns the top 10. `POST /scores` saves `{initials, score, rows, bestCombo, seconds}` and returns its rank.
+- Only the live game's site (`ALLOWED_ORIGIN` in `leaderboard/wrangler.toml`) and local dev addresses may use it from a browser.
+- Each network can save 8 scores per 10 minutes. IP addresses are never stored, only a daily hash.
+- Initials must be three letters A to Z, and a short list of rude words is refused (`leaderboard/src/validate.ts`, shared with the game so it can warn while you type).
+- Scores the game couldn't produce (too many points per row, too many rows per second) are refused. The game runs on the player's device, so a determined cheater could still fake a score. If one shows up, delete it (below).
+
+**Run it locally** (no Cloudflare account needed):
+
+```bash
+cd leaderboard && npm install && npm run db:init:local && npm run dev    # http://127.0.0.1:8787
+```
+
+Then start the game against it from the project folder:
+
+```bash
+VITE_LEADERBOARD_URL=http://127.0.0.1:8787 npm run dev
+```
+
+**Deploy changes to the server.** Wrangler signs in with an API token saved in `leaderboard/.env` (`CLOUDFLARE_API_TOKEN=...`). Git ignores that file; never commit it.
+
+```bash
+cd leaderboard && npm run deploy
+```
+
+**See or remove entries** in the live database:
+
+```bash
+cd leaderboard && npx wrangler d1 execute color-trail-scores --remote --command "SELECT id, initials, score, rows_passed, created_at FROM scores ORDER BY score DESC LIMIT 20"
+```
+
+```bash
+cd leaderboard && npx wrangler d1 execute color-trail-scores --remote --command "DELETE FROM scores WHERE id = 123"
+```

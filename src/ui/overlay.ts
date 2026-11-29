@@ -4,8 +4,18 @@ import { COLORS, CONFIG, type ColorId } from '../config';
 import type { ControlMode } from '../input/types';
 import type { RunState } from '../game/rules';
 import { multiplier } from '../game/rules';
+import { BOARD_SIZE, checkInitials, type Entry } from '../leaderboard';
 
-export type ScreenId = 'menu' | 'how' | 'install' | 'pause' | 'over' | null;
+export type ScreenId = 'menu' | 'how' | 'install' | 'pause' | 'over' | 'board' | null;
+
+const ENTRY_HELP: Record<ControlMode, string> = {
+  keyboard: 'Type your initials, then press Enter',
+  mouse: 'Type your initials or use ▲ ▼, then Save',
+  touch: 'Tap a letter to type, or use ▲ ▼',
+  gamepad: 'D-pad to pick letters, A to save',
+};
+
+const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -28,6 +38,19 @@ export interface OverlayActions {
   pause(): void;
   jump(): void;
   screenChanged(id: ScreenId): void;
+  submitInitials(initials: string): void;
+  openBoard(): void;
+}
+
+export interface BoardView {
+  /** Opened from the game-over screen (shows "Play again"). */
+  afterRun: boolean;
+  /** Your entry to highlight, if you just saved one. */
+  highlightId?: number;
+  /** Your rank and score, to show above the list. */
+  rank?: number;
+  score?: number;
+  loading?: boolean;
 }
 
 /** Shown next to your jump count in the HUD. */
@@ -41,7 +64,10 @@ export class Overlay {
     install: $('install'),
     pause: $('pause'),
     over: $('over'),
+    board: $('board'),
   };
+  /** The initials picker on the game-over screen. */
+  private entry = { active: false, busy: false, letters: ['A', 'A', 'A'], cursor: 0 };
   private hud = $('hud');
   private bannerTimer = 0;
   private hintTimer = 0;
@@ -90,6 +116,182 @@ export class Overlay {
     $('howBtn').addEventListener('click', () => this.show('how'));
     $('installBtn').addEventListener('click', () => this.show('install'));
     for (const b of document.querySelectorAll('[data-back]')) b.addEventListener('click', () => this.show('menu'));
+
+    // Leaderboard
+    $('menuBoardBtn').addEventListener('click', () => act.openBoard());
+    $('menuRecord').addEventListener('click', () => act.openBoard());
+    $('overBoardBtn').addEventListener('click', () => act.openBoard());
+    $('boardPlay').addEventListener('click', () => act.play());
+    $('boardBack').addEventListener('click', () => (this.boardAfterRun ? act.quit() : this.show('menu')));
+    $('entrySave').addEventListener('click', () => this.entrySubmit());
+    $('entrySkip').addEventListener('click', () => this.entrySkip());
+    for (const slot of document.querySelectorAll<HTMLElement>('.slot')) {
+      const i = Number(slot.dataset.i);
+      slot.querySelector('.letter')!.addEventListener('click', () => {
+        // Tapping a letter selects it and brings up the on-screen keyboard on phones.
+        this.entry.cursor = i;
+        this.renderEntry();
+        $<HTMLInputElement>('entryInput').focus({ preventScroll: true });
+      });
+      for (const n of slot.querySelectorAll<HTMLButtonElement>('.nudge')) {
+        n.addEventListener('click', () => {
+          this.entry.cursor = i;
+          this.entryChange(Number(n.dataset.d));
+        });
+      }
+    }
+    const input = $<HTMLInputElement>('entryInput');
+    input.addEventListener('beforeinput', (e) => {
+      e.preventDefault();
+      if (e.inputType.startsWith('delete')) this.entryBackspace();
+      else for (const ch of e.data ?? '') this.entryType(ch);
+    });
+    input.addEventListener('input', () => {
+      // Fallback for browsers that ignore preventDefault on beforeinput.
+      for (const ch of input.value) this.entryType(ch);
+      input.value = '';
+    });
+    // While picking initials, the picker gets the keyboard (so A, D, W, S, P don't steer or pause).
+    window.addEventListener('keydown', (e) => this.onEntryKey(e), true);
+  }
+
+  private boardAfterRun = false;
+
+  get entryActive(): boolean {
+    return this.entry.active && this.screen === 'over';
+  }
+
+  private onEntryKey(e: KeyboardEvent): void {
+    if (!this.entryActive || e.metaKey || e.ctrlKey || e.altKey) return;
+    const k = e.key;
+    const fromInput = e.target === $('entryInput');
+    if (/^[a-z]$/i.test(k)) {
+      e.stopPropagation();
+      if (fromInput) return; // the input's beforeinput handles it
+      e.preventDefault();
+      this.entryType(k);
+      return;
+    }
+    const keys: Record<string, () => void> = {
+      ArrowLeft: () => this.entryMove(-1),
+      ArrowRight: () => this.entryMove(1),
+      ArrowUp: () => this.entryChange(1),
+      ArrowDown: () => this.entryChange(-1),
+      Backspace: () => this.entryBackspace(),
+      Enter: () => this.entrySubmit(),
+      Escape: () => this.entrySkip(),
+      ' ': () => {},
+    };
+    const fn = keys[k];
+    if (!fn) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (!e.repeat || k.startsWith('Arrow') || k === 'Backspace') fn();
+  }
+
+  entryMove(dir: number): void {
+    if (this.entry.busy) return;
+    this.entry.cursor = Math.max(0, Math.min(2, this.entry.cursor + dir));
+    this.renderEntry();
+  }
+
+  /** Steps the selected letter through the alphabet (wraps around). */
+  entryChange(dir: number): void {
+    if (this.entry.busy) return;
+    const e = this.entry;
+    const i = LETTERS.indexOf(e.letters[e.cursor]);
+    e.letters[e.cursor] = LETTERS[(i + dir + 26) % 26];
+    this.renderEntry();
+  }
+
+  entryType(ch: string): void {
+    if (this.entry.busy || !/^[a-z]$/i.test(ch)) return;
+    const e = this.entry;
+    e.letters[e.cursor] = ch.toUpperCase();
+    e.cursor = Math.min(2, e.cursor + 1);
+    this.renderEntry();
+  }
+
+  entryBackspace(): void {
+    if (this.entry.busy) return;
+    this.entry.cursor = Math.max(0, this.entry.cursor - 1);
+    this.renderEntry();
+  }
+
+  entrySubmit(): void {
+    if (this.entry.busy) return;
+    const initials = this.entry.letters.join('');
+    const bad = checkInitials(initials);
+    if (bad) {
+      this.entryError(bad);
+      return;
+    }
+    $<HTMLInputElement>('entryInput').blur();
+    this.entryBusy(true);
+    this.act.submitInitials(initials);
+  }
+
+  entrySkip(): void {
+    if (this.entry.busy) return;
+    this.entry.active = false;
+    $<HTMLInputElement>('entryInput').blur();
+    $('entry').classList.add('hidden');
+    $('overActions').classList.remove('hidden');
+    $('againBtn').focus({ preventScroll: true });
+  }
+
+  entryBusy(busy: boolean): void {
+    this.entry.busy = busy;
+    $('entry').classList.toggle('busy', busy);
+    $<HTMLButtonElement>('entrySave').textContent = busy ? 'Saving…' : 'Save my score';
+    if (busy) $('entryMsg').textContent = '';
+  }
+
+  entryError(msg: string): void {
+    this.entryBusy(false);
+    $('entryMsg').textContent = msg;
+  }
+
+  private renderEntry(): void {
+    const e = this.entry;
+    document.querySelectorAll<HTMLElement>('.slot').forEach((slot, i) => {
+      slot.querySelector('.letter')!.textContent = e.letters[i];
+      slot.classList.toggle('on', i === e.cursor);
+    });
+    $('entryMsg').textContent = '';
+  }
+
+  /** The best score on the global board, shown on the start screen. */
+  setRecord(best: Entry | null, enabled: boolean): void {
+    document.body.classList.toggle('no-board', !enabled);
+    const r = $('menuRecord');
+    r.classList.toggle('hidden', !best);
+    if (best) r.textContent = `🏆 World record: ${best.initials} · ${best.score.toLocaleString()}`;
+  }
+
+  showBoard(top: Entry[] | null, view: BoardView): void {
+    this.boardAfterRun = view.afterRun;
+    const list = $('boardList');
+    list.innerHTML = '';
+    for (const [i, e] of (top ?? []).entries()) {
+      const li = document.createElement('li');
+      li.className = 'board-row' + (e.id === view.highlightId ? ' you' : '') + (i < 3 ? ` medal m${i + 1}` : '');
+      li.innerHTML = `<span class="rank">${i + 1}</span><span class="who"></span><span class="pts">${e.score.toLocaleString()}</span><span class="rows">${e.rows} rows</span>`;
+      li.querySelector('.who')!.textContent = e.initials;
+      list.appendChild(li);
+    }
+    const msg = $('boardMsg');
+    msg.textContent =
+      view.loading && !top?.length ? 'Loading…' : top === null ? "Couldn't load the leaderboard. Check your connection." : top.length === 0 ? 'No scores yet. Be the first!' : '';
+    const you = $('boardYou');
+    let line = '';
+    if (view.highlightId !== undefined && view.rank) line = view.rank <= BOARD_SIZE ? `You're #${view.rank} in the world!` : `You're #${view.rank}. So close!`;
+    else if (view.afterRun && view.score && view.rank) line = `Your ${view.score.toLocaleString()} would be #${view.rank}`;
+    you.textContent = line;
+    you.classList.toggle('hidden', !line);
+    $('boardPlay').classList.toggle('hidden', !view.afterRun);
+    $('boardBack').textContent = view.afterRun ? 'Menu' : 'Back';
+    if (this.screen !== 'board') this.show('board');
   }
 
   show(id: ScreenId): void {
@@ -115,6 +317,7 @@ export class Overlay {
     }
     this.mode = mode;
     this.lastPowers = '-';
+    $('entryHelp').textContent = ENTRY_HELP[mode];
     document.body.classList.toggle('steer-mouse', mode === 'mouse');
     document.body.classList.toggle('steer-touch', mode === 'touch');
   }
@@ -278,7 +481,20 @@ export class Overlay {
     }
   }
 
-  showGameOver(s: RunState, isBest: boolean): void {
+  /**
+   * `rank` is set when the score makes the global top list (asks for initials).
+   * `boardUp` is false when the leaderboard couldn't be reached.
+   */
+  showGameOver(s: RunState, isBest: boolean, rank: number | null = null, initials = '', boardUp = true): void {
+    this.entry = { active: rank !== null, busy: false, letters: (/^[A-Z]{3}$/.test(initials) ? initials : 'AAA').split(''), cursor: 0 };
+    this.entryBusy(false);
+    $('entry').classList.toggle('hidden', rank === null);
+    $('overActions').classList.toggle('hidden', rank !== null);
+    if (rank !== null) {
+      $('entryRank').textContent = `#${rank}`;
+      this.renderEntry();
+    }
+    $('overNote').textContent = boardUp ? '' : 'Leaderboard offline: scores are saved on this device only.';
     $('overScore').textContent = s.score.toLocaleString();
     $('newBest').classList.toggle('hidden', !isBest);
     $('overStats').innerHTML = [
