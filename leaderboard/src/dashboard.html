@@ -1,0 +1,942 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>Color Trail stats</title>
+    <style>
+      .viz-root {
+        color-scheme: light;
+        --page: #f9f9f7;
+        --surface-1: #fcfcfb;
+        --text-primary: #0b0b0b;
+        --text-secondary: #52514e;
+        --text-muted: #898781;
+        --grid: #e1e0d9;
+        --axis: #c3c2b7;
+        --border: rgba(11, 11, 11, 0.1);
+        --wash: rgba(11, 11, 11, 0.05);
+        --series-1: #2a78d6;
+        --series-2: #eb6834;
+        --critical: #d03b3b;
+      }
+      @media (prefers-color-scheme: dark) {
+        .viz-root {
+          color-scheme: dark;
+          --page: #0d0d0d;
+          --surface-1: #1a1a19;
+          --text-primary: #f0efec;
+          --text-secondary: #c3c2b7;
+          --text-muted: #898781;
+          --grid: #2c2c2a;
+          --axis: #383835;
+          --border: rgba(255, 255, 255, 0.1);
+          --wash: rgba(255, 255, 255, 0.06);
+          --series-1: #3987e5;
+          --series-2: #d95926;
+          --critical: #d03b3b;
+        }
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--page);
+        color: var(--text-primary);
+        font: 14px/1.45 system-ui, -apple-system, 'Segoe UI', sans-serif;
+      }
+      button,
+      input {
+        font: inherit;
+        color: inherit;
+      }
+      .wrap {
+        max-width: 1200px;
+        margin: 0 auto;
+        padding: 20px 20px 48px;
+      }
+      header {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 12px;
+        flex-wrap: wrap;
+      }
+      h1 {
+        margin: 0;
+        font-size: 22px;
+        font-weight: 650;
+      }
+      .sub {
+        color: var(--text-secondary);
+      }
+      .muted {
+        color: var(--text-muted);
+      }
+      .hidden {
+        display: none !important;
+      }
+      .btn {
+        border: 1px solid var(--border);
+        background: var(--surface-1);
+        border-radius: 8px;
+        padding: 6px 12px;
+        cursor: pointer;
+      }
+      .btn:hover {
+        background: var(--wash);
+      }
+      .btn.primary {
+        background: var(--series-1);
+        border-color: transparent;
+        color: #fff;
+      }
+
+      /* Login */
+      .login {
+        max-width: 360px;
+        margin: 12vh auto 0;
+        background: var(--surface-1);
+        border: 1px solid var(--border);
+        border-radius: 14px;
+        padding: 24px;
+      }
+      .login h1 {
+        margin-bottom: 4px;
+      }
+      .login label {
+        display: block;
+        margin-top: 16px;
+        color: var(--text-secondary);
+      }
+      .login input[type='password'] {
+        display: block;
+        width: 100%;
+        margin-top: 6px;
+        padding: 9px 10px;
+        border: 1px solid var(--axis);
+        border-radius: 8px;
+        background: var(--page);
+      }
+      .login .remember {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        margin-top: 12px;
+      }
+      .login .btn {
+        margin-top: 16px;
+        width: 100%;
+        padding: 9px;
+      }
+      .msg {
+        margin-top: 12px;
+        color: var(--critical);
+        min-height: 1.4em;
+      }
+
+      /* Filter row */
+      .filters {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        flex-wrap: wrap;
+        margin: 18px 0 16px;
+      }
+      .seg {
+        display: inline-flex;
+        border: 1px solid var(--border);
+        border-radius: 9px;
+        background: var(--surface-1);
+        padding: 2px;
+      }
+      .seg button {
+        border: 0;
+        background: none;
+        padding: 5px 12px;
+        border-radius: 7px;
+        cursor: pointer;
+        color: var(--text-secondary);
+      }
+      .seg button:hover {
+        background: var(--wash);
+      }
+      .seg button[aria-pressed='true'] {
+        background: var(--wash);
+        color: var(--text-primary);
+        font-weight: 650;
+      }
+      .seg button[aria-pressed='true']::before {
+        content: '✓ ';
+        font-weight: 800;
+      }
+      #main.loading {
+        opacity: 0.5;
+        transition: opacity 0.2s;
+      }
+
+      /* Figures */
+      .figures {
+        display: grid;
+        grid-template-columns: minmax(220px, 1.3fr) repeat(5, minmax(120px, 1fr));
+        gap: 12px;
+      }
+      .tile {
+        background: var(--surface-1);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 14px 16px;
+      }
+      .tile .label {
+        color: var(--text-secondary);
+      }
+      .tile .value {
+        font-size: 26px;
+        font-weight: 600;
+        margin-top: 4px;
+      }
+      .tile .note {
+        color: var(--text-muted);
+        font-size: 12.5px;
+        margin-top: 2px;
+      }
+      .tile.hero .value {
+        font-size: 52px;
+        line-height: 1.05;
+      }
+
+      /* Cards */
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 12px;
+        margin-top: 12px;
+      }
+      .card {
+        background: var(--surface-1);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 14px 16px 16px;
+        min-width: 0;
+      }
+      .card.wide {
+        grid-column: 1 / -1;
+      }
+      .card-head {
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-start;
+        gap: 8px;
+      }
+      .card h2 {
+        margin: 0;
+        font-size: 15px;
+        font-weight: 650;
+      }
+      .card .caption {
+        color: var(--text-muted);
+        font-size: 12.5px;
+        margin-top: 2px;
+      }
+      .toggle {
+        border: 1px solid var(--border);
+        background: none;
+        border-radius: 7px;
+        padding: 2px 8px;
+        font-size: 12px;
+        color: var(--text-secondary);
+        cursor: pointer;
+        white-space: nowrap;
+      }
+      .toggle:hover {
+        background: var(--wash);
+      }
+      .body {
+        margin-top: 12px;
+      }
+      .legend {
+        display: flex;
+        gap: 14px;
+        flex-wrap: wrap;
+        margin-top: 10px;
+        color: var(--text-secondary);
+        font-size: 12.5px;
+      }
+      .legend span::before {
+        content: '';
+        display: inline-block;
+        width: 10px;
+        height: 10px;
+        border-radius: 2px;
+        margin-right: 6px;
+        vertical-align: -1px;
+        background: var(--c);
+      }
+      .empty {
+        color: var(--text-muted);
+        padding: 18px 0;
+      }
+      .foot-note {
+        margin-top: 10px;
+        color: var(--text-secondary);
+        font-size: 13px;
+      }
+
+      /* Ranked bars (HTML) */
+      .bars {
+        display: grid;
+        grid-template-columns: minmax(80px, max-content) 1fr;
+        column-gap: 12px;
+        row-gap: 7px;
+        align-items: center;
+      }
+      .bars .name {
+        color: var(--text-secondary);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        max-width: 220px;
+      }
+      .bars .track {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-width: 0;
+        border-radius: 4px;
+        outline: none;
+      }
+      .bars .bar {
+        height: 14px;
+        min-width: 2px;
+        border-radius: 0 4px 4px 0;
+        background: var(--series-1);
+      }
+      .bars .val {
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+      }
+      .bars .val small {
+        color: var(--text-muted);
+        margin-left: 4px;
+      }
+      .bars .track:hover .bar,
+      .bars .track:focus-visible .bar {
+        filter: brightness(1.15);
+      }
+
+      /* Column charts (SVG) */
+      .chart {
+        position: relative;
+      }
+      .chart svg {
+        display: block;
+        width: 100%;
+        overflow: visible;
+      }
+      .chart text {
+        fill: var(--text-muted);
+        font-size: 11px;
+        font-variant-numeric: tabular-nums;
+      }
+      .chart .grid line {
+        stroke: var(--grid);
+        stroke-width: 1;
+      }
+      .chart .baseline {
+        stroke: var(--axis);
+        stroke-width: 1;
+      }
+      .chart .hit {
+        fill: transparent;
+        outline: none;
+      }
+      .chart .hit:hover,
+      .chart .hit:focus-visible {
+        fill: var(--wash);
+      }
+
+      /* Tables */
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 13px;
+      }
+      th,
+      td {
+        text-align: left;
+        padding: 6px 8px;
+        border-bottom: 1px solid var(--grid);
+        vertical-align: top;
+      }
+      th {
+        color: var(--text-secondary);
+        font-weight: 600;
+      }
+      td.num,
+      th.num {
+        text-align: right;
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+      }
+      td.msg {
+        word-break: break-word;
+      }
+      .scroll {
+        overflow-x: auto;
+      }
+
+      /* Tooltip */
+      .tip {
+        position: fixed;
+        z-index: 10;
+        pointer-events: none;
+        background: var(--surface-1);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12);
+        padding: 8px 10px;
+        font-size: 12.5px;
+        min-width: 120px;
+      }
+      .tip .t {
+        color: var(--text-secondary);
+        margin-bottom: 4px;
+      }
+      .tip .row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .tip .row b {
+        font-variant-numeric: tabular-nums;
+      }
+      .tip .key {
+        width: 12px;
+        height: 2px;
+        border-radius: 1px;
+        background: var(--c);
+      }
+      .tip .row span:last-child {
+        color: var(--text-secondary);
+      }
+
+      footer {
+        margin-top: 20px;
+        color: var(--text-muted);
+        font-size: 12.5px;
+      }
+
+      @media (max-width: 1000px) {
+        .figures {
+          grid-template-columns: repeat(3, minmax(0, 1fr));
+        }
+        .tile.hero {
+          grid-column: 1 / -1;
+        }
+      }
+      @media (max-width: 720px) {
+        .grid {
+          grid-template-columns: minmax(0, 1fr);
+        }
+        .figures {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+        .wrap {
+          padding: 14px 12px 40px;
+        }
+      }
+    </style>
+  </head>
+  <body class="viz-root">
+    <div class="wrap">
+      <!-- Password screen -->
+      <form class="login hidden" id="login">
+        <h1>Color Trail stats</h1>
+        <div class="sub">Enter the stats password to see the dashboard.</div>
+        <label for="key">Password</label>
+        <input type="password" id="key" autocomplete="current-password" required />
+        <label class="remember"><input type="checkbox" id="remember" checked /> Remember on this device</label>
+        <button class="btn primary" type="submit">Open dashboard</button>
+        <div class="msg" id="loginMsg" role="alert"></div>
+      </form>
+
+      <!-- Dashboard -->
+      <div id="dash" class="hidden">
+        <header>
+          <div>
+            <h1>Color Trail stats</h1>
+            <div class="sub" id="range"></div>
+          </div>
+          <button class="btn" id="logout" type="button">Sign out</button>
+        </header>
+        <div class="filters">
+          <div class="seg" role="group" aria-label="Date range">
+            <button type="button" data-days="7" aria-pressed="false">Last 7 days</button>
+            <button type="button" data-days="30" aria-pressed="true">Last 30 days</button>
+            <button type="button" data-days="90" aria-pressed="false">Last 90 days</button>
+          </div>
+          <button class="btn" id="refresh" type="button">Refresh</button>
+          <span class="muted" id="updated"></span>
+        </div>
+        <div id="main">
+          <section class="figures" id="figures"></section>
+          <section class="grid" id="cards"></section>
+        </div>
+        <footer id="foot"></footer>
+      </div>
+    </div>
+    <div class="tip hidden" id="tip" role="status"></div>
+
+    <script>
+      'use strict';
+      const KEY_NAME = 'color-trail-stats-key';
+      const $ = (id) => document.getElementById(id);
+      const nf = new Intl.NumberFormat();
+      const fmt = (n) => (n === null || n === undefined || Number.isNaN(n) ? '–' : nf.format(Math.round(n)));
+      const pct = (a, b) => (b > 0 ? Math.round((a / b) * 100) + '%' : '–');
+      const sum = (a) => a.reduce((s, v) => s + v, 0);
+      const regions = (() => {
+        try {
+          return new Intl.DisplayNames(undefined, { type: 'region' });
+        } catch {
+          return null;
+        }
+      })();
+
+      /** Builds an element. Text always goes in with textContent (stats values come from players' devices). */
+      function el(tag, attrs, ...kids) {
+        const e = document.createElement(tag);
+        for (const [k, v] of Object.entries(attrs || {})) {
+          if (v === undefined || v === null || v === false) continue;
+          if (k === 'class') e.className = v;
+          else if (k === 'text') e.textContent = v;
+          else if (k === 'style') e.style.cssText = v;
+          else e.setAttribute(k, v);
+        }
+        for (const kid of kids) if (kid !== null && kid !== undefined) e.append(kid);
+        return e;
+      }
+      const svgEl = (tag, attrs) => {
+        const e = document.createElementNS('http://www.w3.org/2000/svg', tag);
+        for (const [k, v] of Object.entries(attrs || {})) e.setAttribute(k, v);
+        return e;
+      };
+
+      // ------------------------------------------------------------------ password
+
+      let key = localStorage.getItem(KEY_NAME) || sessionStorage.getItem(KEY_NAME) || '';
+      let days = 30;
+      let data = null;
+
+      $('login').addEventListener('submit', (e) => {
+        e.preventDefault();
+        key = $('key').value;
+        (($('remember').checked) ? localStorage : sessionStorage).setItem(KEY_NAME, key);
+        void load();
+      });
+      $('logout').addEventListener('click', () => signOut(''));
+      function signOut(message) {
+        localStorage.removeItem(KEY_NAME);
+        sessionStorage.removeItem(KEY_NAME);
+        key = '';
+        $('key').value = '';
+        $('loginMsg').textContent = message;
+        $('dash').classList.add('hidden');
+        $('login').classList.remove('hidden');
+        $('key').focus();
+      }
+
+      // ------------------------------------------------------------------ data
+
+      for (const b of document.querySelectorAll('[data-days]')) {
+        b.addEventListener('click', () => {
+          days = Number(b.dataset.days);
+          for (const o of document.querySelectorAll('[data-days]')) o.setAttribute('aria-pressed', String(o === b));
+          void load();
+        });
+      }
+      $('refresh').addEventListener('click', () => void load());
+
+      async function load() {
+        if (!key) return signOut('');
+        $('main').classList.add('loading');
+        try {
+          const res = await fetch('/stats/data?days=' + days, { headers: { Authorization: 'Bearer ' + key }, cache: 'no-store' });
+          const body = await res.json().catch(() => ({}));
+          if (res.status === 401) return signOut('Wrong password.');
+          if (!res.ok) return signOut(body.error || 'Something went wrong (' + res.status + ').');
+          data = body;
+          $('login').classList.add('hidden');
+          $('dash').classList.remove('hidden');
+          render();
+          $('updated').textContent = 'Updated ' + new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+        } catch {
+          if (!data) signOut("Couldn't reach the server.");
+          else $('updated').textContent = "Couldn't refresh. Check your connection.";
+        } finally {
+          $('main').classList.remove('loading');
+        }
+      }
+
+      // ------------------------------------------------------------------ tooltip
+
+      const tip = $('tip');
+      function showTip(target, title, rows) {
+        tip.replaceChildren(el('div', { class: 't', text: title }));
+        for (const r of rows) {
+          tip.append(el('div', { class: 'row' }, r.color ? el('span', { class: 'key', style: '--c:' + r.color }) : null, el('b', { text: r.value }), el('span', { text: r.name || '' })));
+        }
+        tip.classList.remove('hidden');
+        const box = target.getBoundingClientRect();
+        const w = tip.offsetWidth;
+        const h = tip.offsetHeight;
+        let x = box.left + box.width / 2 - w / 2;
+        x = Math.max(8, Math.min(innerWidth - w - 8, x));
+        let y = box.top - h - 8;
+        if (y < 8) y = box.bottom + 8;
+        tip.style.left = x + 'px';
+        tip.style.top = y + 'px';
+      }
+      const hideTip = () => tip.classList.add('hidden');
+      function hover(target, title, rows) {
+        const on = () => showTip(target, title, rows);
+        target.addEventListener('pointerenter', on);
+        target.addEventListener('focus', on);
+        target.addEventListener('pointerleave', hideTip);
+        target.addEventListener('blur', hideTip);
+      }
+      addEventListener('scroll', hideTip, { passive: true });
+
+      // ------------------------------------------------------------------ building blocks
+
+      /** A chart card with a Table toggle: every chart has a table twin. */
+      function card({ title, caption, wide, chart, table, legend, note }) {
+        const body = el('div', { class: 'body' });
+        const tableBox = el('div', { class: 'body scroll hidden' }, table ? buildTable(table) : null);
+        const toggle = table && chart ? el('button', { class: 'toggle', type: 'button', text: 'Table' }) : null;
+        const c = el(
+          'article',
+          { class: 'card' + (wide ? ' wide' : '') },
+          el('div', { class: 'card-head' }, el('div', {}, el('h2', { text: title }), caption ? el('div', { class: 'caption', text: caption }) : null), toggle),
+          legend ? el('div', { class: 'legend' }, ...legend.map((l) => el('span', { style: '--c:' + l.color, text: l.name }))) : null,
+          body,
+          tableBox,
+          note ? el('div', { class: 'foot-note', text: note }) : null,
+        );
+        if (chart) body.append(chart());
+        else {
+          // Table-only card (mixed measures): the table is the view.
+          body.classList.add('scroll');
+          tableBox.remove();
+          if (table) body.append(buildTable(table));
+        }
+        if (toggle) {
+          toggle.addEventListener('click', () => {
+            const showTable = tableBox.classList.contains('hidden');
+            tableBox.classList.toggle('hidden', !showTable);
+            body.classList.toggle('hidden', showTable);
+            toggle.textContent = showTable ? 'Chart' : 'Table';
+          });
+        }
+        return c;
+      }
+
+      function buildTable({ head, rows, num = [] }) {
+        if (!rows.length) return el('div', { class: 'empty', text: 'Nothing in this period yet.' });
+        const t = el('table');
+        t.append(el('thead', {}, el('tr', {}, ...head.map((h, i) => el('th', { class: num.includes(i) ? 'num' : '', text: h })))));
+        const tb = el('tbody');
+        for (const r of rows) tb.append(el('tr', {}, ...r.map((v, i) => el('td', { class: num.includes(i) ? 'num' : typeof v === 'string' && v.length > 60 ? 'msg' : '', text: String(v) }))));
+        t.append(tb);
+        return t;
+      }
+
+      /** Ranked horizontal bars, one hue, largest first. */
+      function rankedBars(items, unit) {
+        return () => {
+          if (!items.length) return el('div', { class: 'empty', text: 'Nothing in this period yet.' });
+          const max = Math.max(...items.map((i) => i.n), 1);
+          const total = sum(items.map((i) => i.n));
+          const box = el('div', { class: 'bars' });
+          for (const it of items) {
+            const share = pct(it.n, total);
+            const track = el('div', { class: 'track', tabindex: '0', 'aria-label': it.label + ': ' + fmt(it.n) + ' ' + unit + ' (' + share + ')' },
+              el('div', { class: 'bar', style: 'width:calc((100% - 90px) * ' + it.n / max + ')' }),
+              el('span', { class: 'val' }, fmt(it.n), el('small', { text: share })),
+            );
+            hover(track, it.label, [{ value: fmt(it.n), name: unit }, { value: share, name: 'of total' }]);
+            box.append(el('div', { class: 'name', title: it.label, text: it.label }), track);
+          }
+          return box;
+        };
+      }
+
+      function niceStep(max) {
+        if (max <= 4) return 1;
+        const raw = max / 4;
+        const p = Math.pow(10, Math.floor(Math.log10(raw)));
+        const f = raw / p;
+        return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10) * p;
+      }
+
+      /**
+       * Column chart (single, stacked or grouped series) drawn in SVG at the card's real width.
+       * series: [{ name, color, values }]; labels: x labels; opts.format(v) for values.
+       */
+      function columns(labels, series, opts = {}) {
+        return () => {
+          const box = el('div', { class: 'chart' });
+          const draw = () => {
+            box.replaceChildren();
+            const W = Math.max(260, box.clientWidth || 500);
+            const H = opts.height || 190;
+            const axisH = 22;
+            const left = 40;
+            const right = 4;
+            const plotW = W - left - right;
+            const n = labels.length;
+            const band = plotW / n;
+            const stacked = opts.mode === 'stack';
+            const grouped = opts.mode === 'group';
+            const totals = labels.map((_, i) => (stacked ? sum(series.map((s) => s.values[i])) : Math.max(...series.map((s) => s.values[i]))));
+            const step = niceStep(Math.max(...totals, 1));
+            const top = Math.max(step, Math.ceil(Math.max(...totals, 1) / step) * step);
+            const y = (v) => H - (v / top) * H;
+            const svg = svgEl('svg', { height: H + axisH + 6, viewBox: `0 0 ${W} ${H + axisH + 6}`, role: 'img', 'aria-label': opts.label || '' });
+            const g = svgEl('g', { class: 'grid' });
+            const f = opts.format || fmt;
+            for (let v = 0; v <= top + 1e-9; v += step) {
+              if (v > 0) g.append(svgEl('line', { x1: left, x2: W - right, y1: y(v) + 0.5, y2: y(v) + 0.5 }));
+              const t = svgEl('text', { x: left - 6, y: y(v) + 4, 'text-anchor': 'end' });
+              t.textContent = f(v);
+              svg.append(t);
+            }
+            svg.append(g);
+            svg.append(svgEl('line', { class: 'baseline', x1: left, x2: W - right, y1: H + 0.5, y2: H + 0.5 }));
+            const groupCount = grouped ? series.length : 1;
+            const barW = Math.max(2, Math.min(24, ((band - 2) * 0.72) / groupCount));
+            // A 4px rounded data end, square at the baseline.
+            const column = (x, y0, y1, w, color, roundTop) => {
+              const h = y1 - y0;
+              if (h <= 0) return null;
+              const r = roundTop ? Math.min(4, h, w / 2) : 0;
+              const d = `M${x},${y1} L${x},${y0 + r} Q${x},${y0} ${x + r},${y0} L${x + w - r},${y0} Q${x + w},${y0} ${x + w},${y0 + r} L${x + w},${y1} Z`;
+              return svgEl('path', { d, fill: color });
+            };
+            const every = Math.ceil(n / Math.max(1, Math.floor(plotW / (opts.labelWidth || 54))));
+            for (let i = 0; i < n; i++) {
+              const cx = left + band * i + band / 2;
+              if (stacked) {
+                let base = H;
+                const parts = series.map((s) => s.values[i]);
+                const topIdx = parts.map((v, j) => (v > 0 ? j : -1)).filter((j) => j >= 0).pop();
+                series.forEach((s, j) => {
+                  const v = s.values[i];
+                  if (!v) return;
+                  const hgt = (v / top) * H;
+                  const y0 = base - hgt;
+                  // 2px surface gap between stacked segments.
+                  const p = column(cx - barW / 2, y0, base - (j > 0 && base < H ? 2 : 0), barW, s.color, j === topIdx);
+                  if (p) svg.append(p);
+                  base = y0;
+                });
+              } else {
+                series.forEach((s, j) => {
+                  const v = s.values[i];
+                  const x = grouped ? cx - (barW * groupCount + 2 * (groupCount - 1)) / 2 + j * (barW + 2) : cx - barW / 2;
+                  const p = column(x, y(v), H, barW, s.color, true);
+                  if (p) svg.append(p);
+                });
+              }
+              // Only as many x labels as fit side by side; hover and the table view have every value.
+              if (i % every === 0) {
+                const t = svgEl('text', { x: cx, y: H + 16, 'text-anchor': 'middle' });
+                t.textContent = opts.short ? opts.short(labels[i]) : labels[i];
+                svg.append(t);
+              }
+              // The whole band is the hover target, bigger than the mark.
+              const hit = svgEl('rect', { class: 'hit', x: left + band * i, y: 0, width: band, height: H, tabindex: '0', rx: 3 });
+              const rows = series.map((s) => ({ color: series.length > 1 ? s.color : null, value: f(s.values[i]) + (opts.suffix ? opts.suffix(s, i) : ''), name: series.length > 1 ? s.name : opts.unit || '' }));
+              if (stacked && series.length > 1) rows.push({ value: f(totals[i]), name: 'total' });
+              hover(hit, opts.long ? opts.long(labels[i]) : labels[i], rows);
+              svg.append(hit);
+            }
+            box.append(svg);
+          };
+          new ResizeObserver(() => draw()).observe(box);
+          requestAnimationFrame(draw);
+          return box;
+        };
+      }
+
+      const dayShort = (d) => new Date(d + 'T00:00:00Z').toLocaleDateString([], { month: 'short', day: 'numeric', timeZone: 'UTC' });
+      const dayLong = (d) => new Date(d + 'T00:00:00Z').toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
+
+      const NAMES = {
+        controls: { keyboard: 'Keyboard', mouse: 'Mouse', touch: 'Touch', gamepad: 'Controller' },
+        ended: { over: 'Lost all hearts', quit: 'Quit to menu', restart: 'Restarted', left: 'Closed the page' },
+        device: { phone: 'Phone', tablet: 'Tablet', computer: 'Computer' },
+        installed: { 1: 'Installed app (Dock / Home Screen)', 0: 'In the browser' },
+        pickups: { rainbow: 'Rainbow', shield: 'Shield', slowmo: 'Slow-mo', heart: 'Heart', jump: 'Jump', jackpot: 'Jackpot', turbo: 'Turbo', magnet: 'Magnet' },
+      };
+      const named = (list, map, fallback) => list.map((r) => ({ label: (map && map[r.k]) || (r.k === '' || r.k === null ? fallback : String(r.k)), n: r.n }));
+      const country = (code) => {
+        if (!code) return 'Unknown';
+        if (code === 'XX' || code === 'T1') return code === 'T1' ? 'Tor network' : 'Unknown';
+        try {
+          return (regions && regions.of(code)) || code;
+        } catch {
+          return code;
+        }
+      };
+
+      // ------------------------------------------------------------------ render
+
+      function render() {
+        const d = data;
+        const easyColor = 'var(--series-1)';
+        const hardColor = 'var(--series-2)';
+        $('range').textContent = dayLong(d.since) + ' – ' + dayLong(d.today) + ' (UTC)';
+        const mode = (m) => d.modes.find((r) => r.difficulty === m) || { runs: 0 };
+        const easy = mode('easy');
+        const hard = mode('hard');
+        const runs = (easy.runs || 0) + (hard.runs || 0);
+        const players = sum(d.daily.map((x) => x.players));
+        const todayRow = d.daily[d.daily.length - 1] || { players: 0, easy: 0, hard: 0 };
+        const saved = sum(d.saved.map((s) => s.n));
+        const avgLen = runs ? ((easy.avgSeconds || 0) * (easy.runs || 0) + (hard.avgSeconds || 0) * (hard.runs || 0)) / runs : null;
+
+        // Figures
+        const tile = (label, value, note, hero) => el('div', { class: 'tile' + (hero ? ' hero' : '') }, el('div', { class: 'label', text: label }), el('div', { class: 'value', text: value }), note ? el('div', { class: 'note', text: note }) : null);
+        $('figures').replaceChildren(
+          tile('Players', fmt(players), 'One per device per day, so a regular counts once each day they play', true),
+          tile('Players today', fmt(todayRow.players), 'Since midnight UTC'),
+          tile('Runs', fmt(runs), fmt(runs && players ? runs / players : 0) + ' per player'),
+          tile('Average run', avgLen === null ? '–' : avgLen < 90 ? Math.round(avgLen) + ' s' : (avgLen / 60).toFixed(1) + ' min', 'Seconds of actual play'),
+          tile('Hard mode', pct(hard.runs || 0, runs), 'Share of runs'),
+          tile('Leaderboard', fmt(saved), 'Initials saved · ' + fmt((easy.qualified || 0) + (hard.qualified || 0)) + ' runs made a top 10'),
+        );
+
+        const cards = [];
+        const dayLabels = d.daily.map((x) => x.day);
+        cards.push(
+          card({
+            title: 'Players per day',
+            caption: 'Different devices that opened the game each day',
+            chart: columns(dayLabels, [{ name: 'Players', color: easyColor, values: d.daily.map((x) => x.players) }], { short: dayShort, long: dayLong, unit: 'players', label: 'Players per day' }),
+            table: { head: ['Day', 'Players', 'Page loads'], rows: d.daily.map((x) => [dayLong(x.day), fmt(x.players), fmt(x.sessions)]).reverse(), num: [1, 2] },
+          }),
+          card({
+            title: 'Runs per day',
+            caption: 'Every run, finished or not',
+            legend: [{ name: 'Easy', color: easyColor }, { name: 'Hard', color: hardColor }],
+            chart: columns(dayLabels, [{ name: 'Easy', color: easyColor, values: d.daily.map((x) => x.easy) }, { name: 'Hard', color: hardColor, values: d.daily.map((x) => x.hard) }], { mode: 'stack', short: dayShort, long: dayLong, label: 'Runs per day, Easy and Hard' }),
+            table: { head: ['Day', 'Easy', 'Hard', 'Total'], rows: d.daily.map((x) => [dayLong(x.day), fmt(x.easy), fmt(x.hard), fmt(x.easy + x.hard)]).reverse(), num: [1, 2, 3] },
+          }),
+        );
+
+        // Easy vs Hard summary: a table is the clearest form for mixed measures.
+        const savedBy = (m) => (d.saved.find((s) => s.difficulty === m) || { n: 0 }).n;
+        const len = (s) => (s ? (s < 90 ? Math.round(s) + ' s' : (s / 60).toFixed(1) + ' min') : '–');
+        cards.push(
+          card({
+            title: 'Easy vs Hard',
+            wide: true,
+            table: {
+              head: ['Mode', 'Runs', 'Average score', 'Best score', 'Average rows', 'Average run', 'Top speed (m/s)', 'Made the top 10', 'Initials saved'],
+              rows: [
+                ['Easy', fmt(easy.runs || 0), fmt(easy.avgScore), fmt(easy.best), fmt(easy.avgRows), len(easy.avgSeconds), easy.topSpeed ? easy.topSpeed.toFixed(1) : '–', fmt(easy.qualified || 0), fmt(savedBy('easy'))],
+                ['Hard', fmt(hard.runs || 0), fmt(hard.avgScore), fmt(hard.best), fmt(hard.avgRows), len(hard.avgSeconds), hard.topSpeed ? hard.topSpeed.toFixed(1) : '–', fmt(hard.qualified || 0), fmt(savedBy('hard'))],
+              ],
+              num: [1, 2, 3, 4, 5, 6, 7, 8],
+            },
+          }),
+        );
+
+        const ranked = (title, caption, items, unit, note) =>
+          card({ title, caption, chart: rankedBars(items, unit), table: { head: [title, unit[0].toUpperCase() + unit.slice(1), 'Share'], rows: items.map((i) => [i.label, fmt(i.n), pct(i.n, sum(items.map((x) => x.n)))]), num: [1, 2] }, note });
+
+        const b = d.breakdown;
+        const installed = named(b.installed, NAMES.installed);
+        const appShare = pct((installed.find((i) => i.label.startsWith('Installed')) || { n: 0 }).n, sum(installed.map((i) => i.n)));
+        cards.push(
+          ranked('Controls', 'What players steer with, by run', named(b.controls, NAMES.controls), 'runs'),
+          ranked('Devices', 'By players', named(b.device, NAMES.device), 'players', 'Playing from an installed app (Dock / Home Screen): ' + appShare + ' of players'),
+          ranked('Browsers', 'By players', named(b.browser), 'players'),
+          ranked('Operating systems', 'By players', named(b.os), 'players'),
+          ranked('Countries', 'By players · top 20', b.country.map((r) => ({ label: country(r.k), n: r.n })), 'players'),
+          ranked('Where players come from', 'The site that linked to the game · top 20', named(b.referrer, null, 'Direct (typed, bookmark, app or shared message)'), 'players'),
+        );
+
+        // Score spread: share of each mode's finished runs, so the two shapes compare even when counts differ.
+        const eTot = sum(d.scores.easy);
+        const hTot = sum(d.scores.hard);
+        const share = (v, t) => (t ? (v / t) * 100 : 0);
+        cards.push(
+          card({
+            title: 'Scores',
+            caption: 'Share of each mode’s finished runs in each score range',
+            legend: [{ name: 'Easy (' + fmt(eTot) + ' runs)', color: easyColor }, { name: 'Hard (' + fmt(hTot) + ' runs)', color: hardColor }],
+            chart: columns(
+              d.scores.buckets,
+              [
+                { name: 'Easy', color: easyColor, values: d.scores.easy.map((v) => share(v, eTot)), counts: d.scores.easy },
+                { name: 'Hard', color: hardColor, values: d.scores.hard.map((v) => share(v, hTot)), counts: d.scores.hard },
+              ],
+              { mode: 'group', format: (v) => Math.round(v) + '%', suffix: (s, i) => ' · ' + fmt(s.counts[i]) + ' runs', labelWidth: 70, label: 'Score ranges, Easy and Hard' },
+            ),
+            table: { head: ['Score', 'Easy runs', 'Easy share', 'Hard runs', 'Hard share'], rows: d.scores.buckets.map((l, i) => [l, fmt(d.scores.easy[i]), pct(d.scores.easy[i], eTot), fmt(d.scores.hard[i]), pct(d.scores.hard[i], hTot)]), num: [1, 2, 3, 4] },
+          }),
+          card({
+            title: 'Run length',
+            caption: 'Seconds of actual play, all runs',
+            chart: columns(d.lengths.buckets, [{ name: 'Runs', color: easyColor, values: d.lengths.counts }], { unit: 'runs', labelWidth: 70, label: 'Run length' }),
+            table: { head: ['Length', 'Runs'], rows: d.lengths.buckets.map((l, i) => [l, fmt(d.lengths.counts[i])]), num: [1] },
+          }),
+          ranked('How runs end', 'By runs', named(b.ended, NAMES.ended), 'runs'),
+          card({
+            title: 'Hard mode top speed',
+            caption: 'Fastest each Hard run got, in m/s. Easy tops out at 28; Hard at 34 (44 with Turbo)',
+            chart: columns(d.speeds.buckets, [{ name: 'Runs', color: hardColor, values: d.speeds.counts }], { unit: 'Hard runs', labelWidth: 60, label: 'Hard mode top speed' }),
+            table: { head: ['Top speed (m/s)', 'Hard runs'], rows: d.speeds.buckets.map((l, i) => [l, fmt(d.speeds.counts[i])]), num: [1] },
+          }),
+        );
+
+        const jackpots = (d.pickups.find((p) => p.k === 'jackpot') || { n: 0 }).n;
+        const hits = (easy.jackpotHits || 0) + (hard.jackpotHits || 0);
+        const jumps = (easy.jumps || 0) + (hard.jumps || 0);
+        cards.push(
+          ranked('Power-ups taken', 'All runs', named(d.pickups, NAMES.pickups), 'times', 'Jackpots hit: ' + fmt(hits) + ' of ' + fmt(jackpots) + ' (' + pct(hits, jackpots) + ') · Jumps used: ' + fmt(jumps)),
+        );
+
+        // Performance: mixed measures per device, so a table.
+        cards.push(
+          card({
+            title: 'Performance by device',
+            wide: true,
+            caption: 'Frame rate while playing and time until the game is ready',
+            table: {
+              head: ['Device', 'Page loads', 'Average load', 'Runs', 'Average frame rate', 'Runs under 45 fps', 'No 3D support'],
+              rows: d.perf.map((p) => [NAMES.device[p.device] || p.device, fmt(p.sessions), p.avgLoadMs === null ? '–' : (p.avgLoadMs / 1000).toFixed(1) + ' s', fmt(p.runs), p.avgFps === null ? '–' : p.avgFps + ' fps', pct(p.slowRuns, p.runs), fmt(p.noWebgl)]),
+              num: [1, 2, 3, 4, 5, 6],
+            },
+          }),
+          card({
+            title: 'Errors',
+            wide: true,
+            caption: 'JavaScript errors players hit, most common first',
+            table: { head: ['Message', 'Where', 'Times', 'Browsers', 'Last seen (UTC)'], rows: d.errors.map((e) => [e.message, e.location || '–', fmt(e.n), e.browsers || '–', e.last]), num: [2] },
+          }),
+        );
+        $('cards').replaceChildren(...cards);
+        $('foot').textContent =
+          'Stats are anonymous: one row per page load and per run, with no names, IP addresses, cookies or lasting IDs. Raw rows are deleted after ' + d.keepDays + ' days.';
+      }
+
+      if (key) void load();
+      else signOut('');
+    </script>
+  </body>
+</html>

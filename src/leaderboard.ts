@@ -5,9 +5,10 @@ import { BOARD_SIZE, type Submission } from '../leaderboard/src/validate';
 
 export { BOARD_SIZE, checkInitials } from '../leaderboard/src/validate';
 
-/** The live server. A dev build can point elsewhere with VITE_LEADERBOARD_URL=http://127.0.0.1:8787 */
+/** The live server (leaderboard and play stats). A dev build can point elsewhere with VITE_LEADERBOARD_URL=http://127.0.0.1:8787 */
 const LIVE_URL = 'https://color-trail-leaderboard.color-trail-leaderboard.workers.dev';
-const BASE: string = (import.meta.env.VITE_LEADERBOARD_URL as string | undefined) ?? LIVE_URL;
+export const SERVER_URL: string = (import.meta.env.VITE_LEADERBOARD_URL as string | undefined) ?? LIVE_URL;
+const BASE = SERVER_URL;
 
 export interface Entry {
   id: number;

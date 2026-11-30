@@ -1,6 +1,7 @@
 import './ui/styles.css';
 import { CONFIG } from './config';
 import { Game } from './game/session';
+import { telemetry, watchErrors } from './telemetry';
 
 // Offline play on the website (not in the dev server).
 if (import.meta.env.PROD && 'serviceWorker' in navigator && location.protocol === 'https:') {
@@ -11,5 +12,19 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator && location.protocol ==
 document.addEventListener('gesturestart', (e) => e.preventDefault());
 document.addEventListener('dblclick', (e) => e.preventDefault());
 
-const game = new Game(document.getElementById('scene') as HTMLCanvasElement);
-if (import.meta.env.DEV) Object.assign(window, { game, CONFIG }); // poke at it from the console while tuning
+watchErrors();
+
+try {
+  const game = new Game(document.getElementById('scene') as HTMLCanvasElement);
+  telemetry.session(performance.now());
+  if (import.meta.env.DEV) Object.assign(window, { game, CONFIG }); // poke at it from the console while tuning
+} catch (err) {
+  // Usually a browser or device that can't start 3D graphics (WebGL).
+  telemetry.session(null);
+  telemetry.error(`Game failed to start: ${(err as Error)?.message ?? err}`, 'startup');
+  const note = document.createElement('div');
+  note.className = 'boot-error';
+  note.textContent = "Color Trail couldn't start its 3D graphics on this browser. Try another browser, or turn on hardware acceleration.";
+  document.body.append(note);
+  console.error(err);
+}

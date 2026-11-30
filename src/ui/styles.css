@@ -1315,3 +1315,18 @@ body.no-board .board-only {
     display: none;
   }
 }
+
+/* Shown only if the game can't start (no WebGL). */
+.boot-error {
+  position: fixed;
+  inset: auto 16px 24px;
+  z-index: 50;
+  margin: 0 auto;
+  max-width: 520px;
+  padding: 14px 18px;
+  border-radius: 16px;
+  background: rgba(24, 20, 60, 0.92);
+  color: #fff;
+  font: 700 16px/1.4 var(--font);
+  text-align: center;
+}

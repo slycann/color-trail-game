@@ -8,6 +8,7 @@ import { InputHub } from '../input/index';
 import { board } from '../leaderboard';
 import type { ControlMode, Intent } from '../input/types';
 import { save } from '../save';
+import { telemetry } from '../telemetry';
 import { MODES, MODE_HINTS, Overlay, type ScreenId } from '../ui/overlay';
 import { BallPool, PICKUP_COLORS, PlayerBall, Particles, animateColorPads, animatePickup, makeColorPad, makePickup } from '../world/actors';
 import { World } from '../world/scene';
@@ -63,6 +64,17 @@ const JUMP_HINTS: Record<ControlMode, string> = {
 /** Rows this far ahead (or closer) get pulled by a Magnet. */
 const MAGNET_RANGE = 48;
 
+/** What a run did, for the anonymous play stats. */
+interface RunStats {
+  frames: number;
+  frameTime: number;
+  topSpeed: number;
+  pickups: Partial<Record<PowerKind, number>>;
+  jackpotHits: number;
+  jumps: number;
+}
+const newRunStats = (): RunStats => ({ frames: 0, frameTime: 0, topSpeed: 0, pickups: {}, jackpotHits: 0, jumps: 0 });
+
 export class Game {
   private phase: Phase = 'menu';
   private pausedFrom: Phase = 'playing';
@@ -95,6 +107,9 @@ export class Game {
   private lift = 0;
   /** Seconds of actual play this run (sent with a leaderboard score as a sanity check). */
   private playSeconds = 0;
+  private runStats = newRunStats();
+  /** A run has started and its stats haven't been sent yet. */
+  private runOpen = false;
   private time = 0;
   private last = performance.now();
   private level = 1;
@@ -144,6 +159,8 @@ export class Game {
       if (document.hidden) this.pause();
     });
     window.addEventListener('blur', () => this.pause());
+    // Closing the page mid-run still counts the run (sent as a beacon).
+    window.addEventListener('pagehide', () => this.reportRun('left', false, true));
 
     this.world.updateCamera(this.playerD, 0, 0, true);
     requestAnimationFrame((t) => this.frame(t));
@@ -272,6 +289,7 @@ export class Game {
     const next = this.rows.find((r) => !r.resolved && r.d > this.playerD);
     if (!next || next.d - this.playerD > CONFIG.jump.reach) return;
     useJump(this.run);
+    this.runStats.jumps++;
     const to = next.d + CONFIG.jump.landPast;
     const len = to - this.playerD;
     this.jumpArc = { from: this.playerD, to, h: THREE.MathUtils.clamp(0.8 + len * 0.14, 1.2, 2.5) };
@@ -317,6 +335,7 @@ export class Game {
   }
 
   private toMenu(): void {
+    this.reportRun('quit');
     this.phase = 'menu';
     this.clearRows();
     this.ui.showHud(false);
@@ -348,6 +367,7 @@ export class Game {
 
   /** Starts a run. Without a difficulty, plays the same one again. */
   private startRun(difficulty: Difficulty = this.difficulty): void {
+    this.reportRun('restart');
     sfx.unlock();
     (document.activeElement as HTMLElement | null)?.blur?.();
     if (difficulty !== save.difficulty) {
@@ -378,6 +398,8 @@ export class Game {
     if (this.mode === 'touch') this.ui.introArrows();
     this.spawnRows();
     this.playSeconds = 0;
+    this.runStats = newRunStats();
+    this.runOpen = true;
     void board.refresh(difficulty); // so we know the cutoff for the top list when this run ends
   }
 
@@ -490,7 +512,8 @@ export class Game {
 
   private frame(now: number): void {
     requestAnimationFrame((t) => this.frame(t));
-    const dt = Math.min(0.05, Math.max(0, (now - this.last) / 1000));
+    const rawDt = Math.max(0, (now - this.last) / 1000);
+    const dt = Math.min(0.05, rawDt);
     this.last = now;
     this.time += dt;
     this.input.poll();
@@ -511,6 +534,12 @@ export class Game {
       // Hard mode settles back to normal speed quickly after a wrong ball.
       const rate = this.run.difficulty === 'hard' && target < this.speed ? CONFIG.hard.slowDownRate : 2.5;
       this.speed += (target - this.speed) * (1 - Math.exp(-dt * rate));
+      // Frame rate and top speed for the play stats (gaps over half a second are a hidden tab, not slowness).
+      if (rawDt < 0.5) {
+        this.runStats.frames++;
+        this.runStats.frameTime += rawDt;
+      }
+      this.runStats.topSpeed = Math.max(this.runStats.topSpeed, this.speed);
     } else if (this.phase === 'dying') {
       this.dyingT -= dt;
       this.speed *= Math.exp(-dt * 3);
@@ -638,6 +667,7 @@ export class Game {
     const p = row.pickup!;
     p.taken = true;
     const bonus = takePickupRow(this.run, p.kind, p.color);
+    this.runStats.pickups[p.kind] = (this.runStats.pickups[p.kind] ?? 0) + 1;
     sfx.pickup();
     this.player.pulse();
     let label = PICKUP_LABEL[p.kind];
@@ -714,6 +744,7 @@ export class Game {
     const at = ball.mesh.position;
     const hex = COLORS[ball.color].hex;
     if (result === 'jackpot') {
+      this.runStats.jackpotHits++;
       ball.state = 'absorb';
       ball.t = 0;
       sfx.jackpot();
@@ -768,7 +799,35 @@ export class Game {
     this.clearRows();
     this.resetPlayerLook();
     const rank = board.qualifies(d, this.run.score) ? board.rankFor(d, this.run.score) : null;
+    this.reportRun('over', rank !== null);
     this.ui.showGameOver(this.run, isBest && this.run.score > 0, rank, save.initials, !board.enabled || board.top(d) !== null);
+  }
+
+  /** Sends the anonymous stats for the current run, once. Very short false starts aren't sent. */
+  private reportRun(ended: 'over' | 'quit' | 'restart' | 'left', qualified = false, leaving = false): void {
+    if (!this.runOpen) return;
+    this.runOpen = false;
+    const r = this.run;
+    if (this.playSeconds < 1 && r.rowsPassed === 0) return;
+    const st = this.runStats;
+    telemetry.run(
+      {
+        difficulty: r.difficulty,
+        controls: this.mode,
+        score: r.score,
+        rows: r.rowsPassed,
+        bestCombo: r.bestCombo,
+        seconds: Math.round(this.playSeconds * 10) / 10,
+        ended,
+        topSpeed: Math.round(st.topSpeed * 10) / 10,
+        fps: st.frameTime > 1 ? Math.round(st.frames / st.frameTime) : null,
+        pickups: st.pickups,
+        jackpotHits: st.jackpotHits,
+        jumps: st.jumps,
+        qualified,
+      },
+      leaving,
+    );
   }
 
   private animateRows(dt: number): void {

@@ -1,16 +1,31 @@
-// Color Trail's global leaderboard: a tiny Cloudflare Worker in front of a D1 (SQLite) database.
+// Color Trail's server: a tiny Cloudflare Worker in front of a D1 (SQLite) database.
 //
 //   GET  /scores?difficulty=easy|hard&limit=10   top scores for that board, best first
 //   POST /scores   { initials, difficulty, score, rows, bestCombo, seconds } -> { id, rank, top }
+//   POST /events   anonymous play stats from the game (see events.ts)
+//   GET  /stats    the stats dashboard (asks for the STATS_KEY password)
+//   GET  /stats/data?days=7|30|90   the dashboard's numbers (needs the password)
 //
 // A missing difficulty means Easy, so copies of the game from before Hard mode keep working.
 
+import dashboard from './dashboard.html';
+import { checkStatsKey, cleanup, recordEvent, statsData, type StatsEnv } from './stats';
 import { BOARD_SIZE, checkSubmission, parseDifficulty, type Difficulty } from './validate';
 
-export interface Env {
+export interface Env extends StatsEnv {
   DB: D1Database;
   ALLOWED_ORIGIN: string;
 }
+
+/** The dashboard page: self-contained, talks only to this server. */
+const PAGE_HEADERS = {
+  'Content-Type': 'text/html; charset=utf-8',
+  'Cache-Control': 'no-store',
+  'Content-Security-Policy': "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+  'Referrer-Policy': 'no-referrer',
+  'X-Content-Type-Options': 'nosniff',
+  'X-Robots-Tag': 'noindex',
+};
 
 /** Most entries one sender can post in 10 minutes. */
 const RATE_LIMIT = 8;
@@ -28,13 +43,15 @@ interface Row {
 export default {
   async fetch(req: Request, env: Env): Promise<Response> {
     const origin = req.headers.get('Origin') ?? '';
+    const local = LOCAL_ORIGIN.test(origin);
+    const fromGame = origin === env.ALLOWED_ORIGIN || local;
     const cors: Record<string, string> = {};
-    if (origin === env.ALLOWED_ORIGIN || LOCAL_ORIGIN.test(origin)) {
+    if (fromGame) {
       cors['Access-Control-Allow-Origin'] = origin;
       cors['Vary'] = 'Origin';
     }
-    const json = (data: unknown, status = 200) =>
-      new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...cors } });
+    const json = (data: unknown, status = 200, headers: Record<string, string> = cors) =>
+      new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...headers } });
 
     const url = new URL(req.url);
     if (req.method === 'OPTIONS') {
@@ -43,9 +60,23 @@ export default {
         headers: { ...cors, 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Max-Age': '86400' },
       });
     }
-    if (url.pathname !== '/scores') return json({ error: 'Not found' }, 404);
-
     try {
+      // Play stats from the game. Only the game's own site may send them.
+      if (url.pathname === '/events') {
+        if (req.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
+        if (!fromGame) return json({ error: 'Not allowed' }, 403);
+        return new Response(null, { status: await recordEvent(req, env, local), headers: cors });
+      }
+      // The dashboard and its data: same-site only (no CORS headers), password checked for the data.
+      if (url.pathname === '/stats' && req.method === 'GET') return new Response(dashboard, { headers: PAGE_HEADERS });
+      if (url.pathname === '/stats/data' && req.method === 'GET') {
+        const bad = await checkStatsKey(req, env);
+        if (bad) return json({ error: bad.error }, bad.status, {});
+        const days = [7, 30, 90].includes(Number(url.searchParams.get('days'))) ? Number(url.searchParams.get('days')) : 30;
+        return json(await statsData(env, days), 200, {});
+      }
+      if (url.pathname !== '/scores') return json({ error: 'Not found' }, 404);
+
       if (req.method === 'GET') {
         const limit = Math.max(1, Math.min(50, Number(url.searchParams.get('limit')) || BOARD_SIZE));
         const difficulty = parseDifficulty(url.searchParams.get('difficulty'));
@@ -58,6 +89,11 @@ export default {
       console.error(err);
       return json({ error: 'Server error' }, 500);
     }
+  },
+
+  /** Nightly: deletes stats older than KEEP_DAYS. */
+  async scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
+    ctx.waitUntil(cleanup(env));
   },
 } satisfies ExportedHandler<Env>;
 

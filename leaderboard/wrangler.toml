@@ -1,4 +1,4 @@
-# Cloudflare Worker that stores Color Trail's global leaderboard in a D1 database.
+# Cloudflare Worker for Color Trail: the global leaderboard and anonymous play stats, in a D1 database.
 name = "color-trail-leaderboard"
 main = "src/index.ts"
 compatibility_date = "2026-11-01"
@@ -12,3 +12,16 @@ binding = "DB"
 database_name = "color-trail-scores"
 # From `wrangler d1 create color-trail-scores`. Local dev (`npm run dev`) uses a local copy instead.
 database_id = "1409f59f-cbb0-44a5-b7b7-69f33af7ee4f"
+
+# The stats dashboard page is bundled as text.
+[[rules]]
+type = "Text"
+globs = ["**/*.html"]
+fallthrough = false
+
+# Nightly cleanup of play stats older than 180 days (04:17 UTC).
+[triggers]
+crons = ["17 4 * * *"]
+
+# Secrets (not in this file): STATS_KEY, the dashboard password. Set it with `npx wrangler secret put STATS_KEY`.
+# For `wrangler dev`, put STATS_KEY=... in leaderboard/.dev.vars (git-ignored).

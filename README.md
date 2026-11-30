@@ -70,7 +70,7 @@ Every number lives in `src/config.ts` for tuning: speeds, spacing, odds, curves 
   - balls, color pads, power-ups and particles (`actors.ts`)
 - `src/input/` has the four control schemes. The controller reader is pure and tested.
 - `src/ui/` covers the menus, HUD, banners, initials entry and leaderboard screen.
-- `src/leaderboard.ts` talks to the leaderboard server. `leaderboard/` is that server (see below).
+- `src/leaderboard.ts` talks to the leaderboard server, and `src/telemetry.ts` sends the anonymous play stats. `leaderboard/` is that server (see below).
 - `src/audio/sfx.ts` makes the sound effects in the browser, with no audio files.
 - `public/` holds the web-app manifest, the offline service worker and icons (`npm run icons` re-renders the PNGs from `icon.svg`).
 
@@ -86,15 +86,38 @@ Once it's live:
 
 It works offline after the first visit.
 
-## Global leaderboard
+## Server: leaderboard and play stats
 
-The scores live in a small server on Cloudflare (free plan): a Worker in `leaderboard/src/index.ts` with a D1 (SQLite) database. The live address is in `src/leaderboard.ts` (`LIVE_URL`).
+The scores and play stats live in a small server on Cloudflare (free plan): a Worker in `leaderboard/src/index.ts` with a D1 (SQLite) database. The live address is in `src/leaderboard.ts` (`LIVE_URL`).
+
+### Leaderboard
+
 
 - `GET /scores?difficulty=easy|hard` returns that board's top 10. `POST /scores` saves `{initials, difficulty, score, rows, bestCombo, seconds}` and returns its rank on that board. A missing difficulty means Easy, so older copies of the game keep working.
 - Only the live game's site (`ALLOWED_ORIGIN` in `leaderboard/wrangler.toml`) and local dev addresses may use it from a browser.
 - Each network can save 8 scores per 10 minutes. IP addresses are never stored, only a daily hash.
 - Initials must be three letters A to Z, and a short list of rude words is refused (`leaderboard/src/validate.ts`, shared with the game so it can warn while you type).
 - Scores the game couldn't produce (too many points per row, too many rows per second: 4 in Easy, 5 in Hard) are refused. The game runs on the player's device, so a determined cheater could still fake a score. If one shows up, delete it (below).
+
+### Play stats dashboard
+
+The game sends anonymous stats to `POST /events` (`src/telemetry.ts`, checked by `leaderboard/src/events.ts`):
+
+- **When the game opens:** device type (phone, tablet, computer), browser, OS, whether it's the installed app, the site that linked to it (domain only), load time and whether 3D works. The server adds the country from Cloudflare.
+- **When a run ends** (lost, quit, restarted or page closed): mode, controls, score, rows, best combo, seconds, top speed, average frame rate, power-ups taken, Jackpots hit, jumps used, and whether it made a top 10.
+- **JavaScript errors** from the game's own code (up to 5 per visit).
+
+No names, IP addresses, cookies or lasting IDs are stored. Players are told apart within a day by a hash of IP, browser and date, so "players" means one device per day. Nothing is sent when the browser has Global Privacy Control or Do Not Track on, from automated browsers, or from `npm run dev` (unless it points at a local server). Rows older than 180 days are deleted every night (a cron trigger in `wrangler.toml`).
+
+**The dashboard** is at `<server address>/stats`: players and runs per day, Easy vs Hard, controls, devices, browsers, OS, countries, referrers, score spread, run length, how runs end, Hard top speed, power-ups, frame rate by device and errors, for the last 7, 30 or 90 days. It asks for a password, which the server keeps as a secret named `STATS_KEY` (at least 12 characters). Set or change it yourself (it prompts without showing what you type):
+
+```bash
+cd leaderboard && npx wrangler secret put STATS_KEY
+```
+
+For local testing, put `STATS_KEY=...` in `leaderboard/.dev.vars` (git-ignored).
+
+### Running and deploying
 
 **Run it locally** (no Cloudflare account needed):
 
