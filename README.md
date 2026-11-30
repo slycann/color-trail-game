@@ -109,7 +109,7 @@ The game sends anonymous stats to `POST /events` (`src/telemetry.ts`, checked by
 
 No names, IP addresses, cookies or lasting IDs are stored. Players are told apart within a day by a hash of IP, browser and date, so "players" means one device per day. Nothing is sent when the browser has Global Privacy Control or Do Not Track on, from automated browsers, or from `npm run dev` (unless it points at a local server). Rows older than 180 days are deleted every night (a cron trigger in `wrangler.toml`).
 
-**The dashboard** is at `<server address>/stats`: players and runs per day, Easy vs Hard, controls, devices, browsers, OS, countries, referrers, score spread, run length, how runs end, Hard top speed, power-ups, frame rate by device and errors, for the last 7, 30 or 90 days. It asks for a password, which the server keeps as a secret named `STATS_KEY` (at least 12 characters). Set or change it yourself (it prompts without showing what you type):
+**The dashboard** is at `<server address>/stats`: players and runs per day, Easy vs Hard, controls, devices, browsers, OS, countries, referrers, score spread, run length, how runs end, Hard top speed, power-ups, frame rate by device and errors, for the last 7, 30 or 90 days. It asks for a password, which the server keeps as a secret named `STATS_KEY` (at least 4 characters). After 10 wrong passwords from one place in an hour, sign-ins from there are refused until the hour is up, so a short password can't be found by trying them all. Set or change it yourself (it prompts without showing what you type):
 
 ```bash
 cd leaderboard && npx wrangler secret put STATS_KEY

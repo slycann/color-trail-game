@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { checkEvent, cleanReferrer } from '../../leaderboard/src/events';
+import { loginNetwork } from '../../leaderboard/src/stats';
 import { detectPlatform } from '../../src/device';
 
 const UA = {
@@ -86,5 +87,17 @@ describe('play stats checks', () => {
   it('rejects anything else', () => {
     expect(checkEvent(null).ok).toBe(false);
     expect(checkEvent({ type: 'purchase' }).ok).toBe(false);
+  });
+});
+
+describe('dashboard sign-in limit', () => {
+  it('groups addresses by network, so IPv6 neighbours share one limit', () => {
+    expect(loginNetwork('203.0.113.7')).toBe('203.0.113.7');
+    expect(loginNetwork('2001:db8:85a3:12::8a2e:370:7334')).toBe('2001:db8:85a3:12');
+    expect(loginNetwork('2001:DB8:85a3:0012:0000:8a2e:0370:7334')).toBe('2001:db8:85a3:12');
+    expect(loginNetwork('2001:db8::1')).toBe('2001:db8:0:0');
+    expect(loginNetwork('2001:db8::2')).toBe(loginNetwork('2001:db8:0:0:ffff::9'));
+    expect(loginNetwork('::ffff:198.51.100.4')).toBe('198.51.100.4');
+    expect(loginNetwork('local')).toBe('local');
   });
 });

@@ -74,21 +74,49 @@ export async function recordEvent(req: Request, env: StatsEnv, local: boolean): 
   return 204;
 }
 
-/** Deletes stats older than KEEP_DAYS. Runs nightly. */
+/** Deletes stats older than KEEP_DAYS and wrong-password records older than a day. Runs nightly. */
 export async function cleanup(env: StatsEnv): Promise<void> {
   const cutoff = `-${KEEP_DAYS} days`;
-  await env.DB.batch(['sessions', 'runs', 'errors'].map((t) => env.DB.prepare(`DELETE FROM ${t} WHERE day < date('now', ?)`).bind(cutoff)));
+  await env.DB.batch([
+    ...['sessions', 'runs', 'errors'].map((t) => env.DB.prepare(`DELETE FROM ${t} WHERE day < date('now', ?)`).bind(cutoff)),
+    env.DB.prepare(`DELETE FROM login_fails WHERE created_at < datetime('now', '-1 day')`),
+  ]);
+}
+
+/** Shortest dashboard password the server accepts. */
+export const MIN_KEY_LENGTH = 4;
+/** Wrong passwords allowed from one place in an hour, so a short password can't be found by trying them all. */
+export const MAX_LOGIN_FAILS = 10;
+
+/** The network an address belongs to: the whole IPv4 address, or the first half (/64) of an IPv6 one. */
+export function loginNetwork(ip: string): string {
+  if (!ip.includes(':')) return ip;
+  if (ip.includes('.')) return ip.slice(ip.lastIndexOf(':') + 1); // IPv4 written as IPv6
+  const [head, tail] = ip.toLowerCase().split('::');
+  const h = head ? head.split(':') : [];
+  const t = tail ? tail.split(':') : [];
+  const groups = tail === undefined ? h : [...h, ...Array<string>(Math.max(0, 8 - h.length - t.length)).fill('0'), ...t];
+  return groups.slice(0, 4).map((g) => g.replace(/^0+(?=.)/, '')).join(':');
 }
 
 /** Checks the dashboard password. Returns an error message, or null if it's right. */
 export async function checkStatsKey(req: Request, env: StatsEnv): Promise<{ status: number; error: string } | null> {
   const want = env.STATS_KEY ?? '';
-  if (want.length < 12) return { status: 503, error: 'The stats password is not set up yet (it needs at least 12 characters).' };
+  if (want.length < MIN_KEY_LENGTH) {
+    return { status: 503, error: `The stats password is not set up yet (it needs at least ${MIN_KEY_LENGTH} characters).` };
+  }
+  const who = await sha256Hex(`color-trail|login|${loginNetwork(req.headers.get('CF-Connecting-IP') ?? 'local')}`, 12);
+  const fails = await env.DB.prepare(`SELECT COUNT(*) AS n FROM login_fails WHERE who = ? AND created_at > datetime('now', '-1 hour')`)
+    .bind(who)
+    .first<{ n: number }>();
+  if ((fails?.n ?? 0) >= MAX_LOGIN_FAILS) return { status: 429, error: 'Too many wrong passwords. Wait an hour and try again.' };
   const got = (req.headers.get('Authorization') ?? '').replace(/^Bearer\s+/i, '');
   // Compare hashes in constant time, so the answer time doesn't hint at the password.
   const [a, b] = await Promise.all([got, want].map((s) => crypto.subtle.digest('SHA-256', new TextEncoder().encode(s))));
   const same = (crypto.subtle as SubtleCrypto & { timingSafeEqual(a: ArrayBuffer, b: ArrayBuffer): boolean }).timingSafeEqual(a, b);
-  return same ? null : { status: 401, error: 'Wrong password' };
+  if (same) return null;
+  await env.DB.prepare('INSERT INTO login_fails (who) VALUES (?)').bind(who).run();
+  return { status: 401, error: 'Wrong password' };
 }
 
 // ---------------------------------------------------------------------------------------------
