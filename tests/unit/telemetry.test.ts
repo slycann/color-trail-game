@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { checkEvent, cleanReferrer } from '../../leaderboard/src/events';
-import { loginNetwork } from '../../leaderboard/src/stats';
+import { loginNetwork } from '../../leaderboard/src/login';
 import { detectPlatform } from '../../src/device';
 
 const UA = {
